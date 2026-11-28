@@ -607,9 +607,17 @@ export default function FfmpegRender({ ensureFFmpeg }: FileUploaderProps) {
           : webCodecsAudioPath === "wasm"
             ? "aac-wasm"
             : "aac-ffmpeg";
+      // The encoder segment records the rate mode too: webcodecs-q<QP> when
+      // constant-QP was probed available, webcodecs-vbr otherwise.
+      const encoderToken =
+        encoderKind === "webcodecs"
+          ? typeof webCodecsConfig?.quantizer === "number"
+            ? `webcodecs-q${webCodecsConfig.quantizer}` as const
+            : "webcodecs-vbr"
+          : "ffmpeg";
       exportEventProperties = buildExportEventProperties({
         ...exportAnalyticsBase,
-        encoder: encoderKind,
+        encoder: encoderToken,
         audio: audioEngine,
       });
       trackExportEvent(EXPORT_EVENT_NAMES.started, exportEventProperties);

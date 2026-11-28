@@ -228,6 +228,17 @@ describe("buildExportEventProperties", () => {
     ).toBe("1080p/30fps/high/balanced/ffmpeg");
   });
 
+  it("records the WebCodecs rate mode inside the encoder segment", () => {
+    expect(
+      buildExportEventProperties({ ...input, encoder: "webcodecs-q23" })
+        .settings
+    ).toBe("1080p/30fps/high/balanced/webcodecs-q23");
+    expect(
+      buildExportEventProperties({ ...input, encoder: "webcodecs-vbr" })
+        .settings
+    ).toBe("1080p/30fps/high/balanced/webcodecs-vbr");
+  });
+
   it("folds the capture engine into the settings composite after the encoder", () => {
     expect(buildExportEventProperties(input).settings).toBe(
       "1080p/30fps/high/balanced"
