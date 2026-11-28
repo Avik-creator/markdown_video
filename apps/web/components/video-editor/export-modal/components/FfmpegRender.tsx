@@ -136,6 +136,11 @@ export const MAX_CONSECUTIVE_FRAME_CAPTURE_FAILURES = 3;
 // against the page being hidden.
 export const FRAME_CAPTURE_TIMEOUT_MS = 30_000;
 
+// Music fetching and offline decode share one budget: the same-origin fetch
+// in fetchBrowserMusicData has no timeout of its own, so a stalled server or
+// connection used to leave the run in "Preparing" forever.
+export const MUSIC_LOAD_TIMEOUT_MS = 30_000;
+
 export function describeFrameCaptureContext(
   scenes: readonly Pick<Scene, "duration" | "type">[],
   timeSeconds: number,
@@ -197,6 +202,9 @@ export default function FfmpegRender({ ensureFFmpeg }: FileUploaderProps) {
   const [encodeElapsedSec, setEncodeElapsedSec] = useState(0);
   const [hiddenPaused, setHiddenPaused] = useState(false);
   const [ffmpegLoading, setFfmpegLoading] = useState(false);
+  const [musicSkippedReason, setMusicSkippedReason] = useState<string | null>(
+    null
+  );
 
   const [runTracker] = useState(() => new RenderRunTracker());
   const activeRunRef = useRef<ActiveRun | null>(null);
@@ -403,6 +411,7 @@ export default function FfmpegRender({ ensureFFmpeg }: FileUploaderProps) {
     setCaptureEta(null);
     setEncodeElapsedSec(0);
     setHiddenPaused(false);
+    setMusicSkippedReason(null);
     replacePreviewUrl(null);
     replaceCaptionUrls(null);
 
@@ -433,7 +442,10 @@ export default function FfmpegRender({ ensureFFmpeg }: FileUploaderProps) {
     const burnCaptions = exportSettings.burnCaptions === true && hasCaptions;
     // GIF containers cannot carry audio. Music is intentionally ignored there
     // rather than silently producing an invalid or player-hostile file.
-    const music = format === "gif" ? undefined : state.music;
+    // `let`, not `const`: a track that fails to load or decode downgrades to
+    // a music-free export (warning toast + complete-state line) instead of
+    // failing the run.
+    let music = format === "gif" ? undefined : state.music;
 
     // Privacy-preserving usage analytics: export settings, output geometry,
     // and scene type counts only — never markdown, scene content, or URLs.
@@ -526,6 +538,68 @@ export default function FfmpegRender({ ensureFFmpeg }: FileUploaderProps) {
         webCodecsAudioPath = await selectWebCodecsAudioCodec();
         throwIfNotCurrent();
       }
+
+      // Music is resolved before the started event and before ffmpeg loads,
+      // so a track that fails already reads as "no music" for both: the
+      // export continues without audio rather than failing, and no ffmpeg
+      // download happens just for a remux there is nothing left to remux.
+      // Fetch and offline decode share one 30s budget — the same-origin
+      // fetch has no timeout of its own.
+      let musicData: Uint8Array | null = null;
+      let musicAudioBuffer: AudioBuffer | null = null;
+      if (music) {
+        const musicTrack = music;
+        try {
+          const loaded = await withTimeout(
+            (async () => {
+              const data = await fetchBrowserMusicData(
+                musicTrack.src,
+                controller.signal
+              );
+              throwIfNotCurrent();
+              // Render the whole track once, offline, with volume+fade as a
+              // Web Audio gain schedule — the same shape as the ffmpeg filters.
+              const buffer = webCodecsAudioPath
+                ? await renderMusicAudioBuffer({
+                    musicData: data,
+                    music: musicTrack,
+                    totalDuration,
+                  })
+                : null;
+              throwIfNotCurrent();
+              return { data, buffer };
+            })(),
+            MUSIC_LOAD_TIMEOUT_MS,
+            () =>
+              new Error(
+                `timed out after ${MUSIC_LOAD_TIMEOUT_MS / 1000}s`
+              )
+          );
+          musicData = loaded.data;
+          musicAudioBuffer = loaded.buffer;
+        } catch (musicError) {
+          // A cancellation during music loading is still a cancellation,
+          // never the warning path.
+          if (
+            !isCurrentRun() ||
+            (musicError instanceof DOMException &&
+              musicError.name === "AbortError") ||
+            musicError instanceof RenderCancelledError
+          ) {
+            throw musicError;
+          }
+          const reason =
+            musicError instanceof Error
+              ? musicError.message
+              : String(musicError);
+          toast.warning(
+            `Music "${musicTrack.src}" couldn't be loaded (${reason}) — exporting without music.`
+          );
+          setMusicSkippedReason(reason);
+          music = undefined;
+        }
+      }
+
       const audioEngine = !music
         ? "none"
         : webCodecsAudioPath === "native"
@@ -571,25 +645,13 @@ export default function FfmpegRender({ ensureFFmpeg }: FileUploaderProps) {
 
       setTotalFrames(totalFrameCount);
 
-      let musicAudioBuffer: AudioBuffer | null = null;
-      if (music) {
-        const musicData = await fetchBrowserMusicData(music.src, controller.signal);
+      // The bytes were fetched above; only the ffmpeg paths still need them,
+      // staged into MEMFS for the remux exec or the libx264 filter graph.
+      if (music && musicData && !webCodecsAudioPath) {
+        await ffmpeg.writeFile(artifactNames.musicFileName, musicData, {
+          signal: controller.signal,
+        });
         throwIfNotCurrent();
-        if (webCodecsAudioPath) {
-          // Render the whole music track once, offline, with volume+fade as a
-          // Web Audio gain schedule — the same shape as the ffmpeg filters.
-          musicAudioBuffer = await renderMusicAudioBuffer({
-            musicData,
-            music,
-            totalDuration,
-          });
-          throwIfNotCurrent();
-        } else {
-          await ffmpeg.writeFile(artifactNames.musicFileName, musicData, {
-            signal: controller.signal,
-          });
-          throwIfNotCurrent();
-        }
       }
 
       if (encoderKind === "webcodecs" && webCodecsConfig) {
@@ -736,7 +798,13 @@ export default function FfmpegRender({ ensureFFmpeg }: FileUploaderProps) {
                   dpr: 1,
                   backgroundColor: "#000000",
                   engine: "svg",
-                  cache: "disabled",
+                  // "soft" keeps snapdom's resource/font cache warm while
+                  // still rebuilding the captured clone every frame.
+                  // "disabled" revalidates every web font per frame (3,839
+                  // woff2 requests vs 62 on one 983-frame production
+                  // export, 63.9s vs 45.7s); min frame PSNR between the two
+                  // outputs was 65.06 dB — no stale frames.
+                  cache: "soft",
                 });
               } else {
                 capturedCanvas = await html2canvas!(previewElement, {
@@ -1370,6 +1438,11 @@ export default function FfmpegRender({ ensureFFmpeg }: FileUploaderProps) {
             <p className="text-sm text-muted-foreground mt-1">
               Your video is ready to download
             </p>
+            {musicSkippedReason && (
+              <p className="text-sm text-warning mt-1">
+                Exported without music: {musicSkippedReason}
+              </p>
+            )}
           </div>
         </div>
 

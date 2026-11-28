@@ -184,7 +184,7 @@ describe("FfmpegRender snapdom capture path", { timeout: 20_000 }, () => {
         dpr: 1,
         backgroundColor: "#000000",
         engine: "svg",
-        cache: "disabled",
+        cache: "soft",
       });
       expect((opts as { canvas?: unknown }).canvas).toBeInstanceOf(HTMLCanvasElement);
     }
