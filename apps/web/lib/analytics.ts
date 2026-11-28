@@ -129,7 +129,7 @@ export interface ExportAnalyticsInput {
   quality?: string;
   speed?: string;
   /** Which encoder produced the video stream; a fixed enum, folded into `settings`. */
-  encoder?: "webcodecs" | "ffmpeg";
+  encoder?: "webcodecs" | "webcodecs-vbr" | `webcodecs-q${number}` | "ffmpeg";
   /** Which rasterizer captured the frames; a fixed enum, folded into `settings`. */
   capture?: "snapdom" | "html2canvas";
   /** How the audio track was produced; a fixed enum, folded into `settings`. */

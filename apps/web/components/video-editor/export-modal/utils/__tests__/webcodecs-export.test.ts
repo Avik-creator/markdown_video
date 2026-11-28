@@ -67,6 +67,7 @@ interface EncodeRecord {
   timestamp: number;
   duration: number | null;
   keyFrame: boolean;
+  quantizer: number | null | undefined;
 }
 
 interface MockEncoderBehavior {
@@ -86,8 +87,18 @@ const behavior: MockEncoderBehavior = {
 class MockVideoEncoder extends EventTarget {
   static instances: MockVideoEncoder[] = [];
   static supportedCodecs = new Set<string>();
+  // Chrome accepts all three bitrate modes; tests can drop "quantizer" to
+  // exercise the VBR fallback.
+  static supportedBitrateModes = new Set<string>([
+    "constant",
+    "variable",
+    "quantizer",
+  ]);
   static isConfigSupported = vi.fn(async (config: VideoEncoderConfig) => ({
-    supported: MockVideoEncoder.supportedCodecs.has(config.codec),
+    supported:
+      MockVideoEncoder.supportedCodecs.has(config.codec) &&
+      (config.bitrateMode === undefined ||
+        MockVideoEncoder.supportedBitrateModes.has(config.bitrateMode)),
     config,
   }));
 
@@ -122,6 +133,7 @@ class MockVideoEncoder extends EventTarget {
       timestamp: mockFrame.timestamp,
       duration: mockFrame.duration,
       keyFrame: options?.keyFrame === true,
+      quantizer: options?.avc?.quantizer,
     };
     this.encoded.push(record);
     this.queued.push(record);
@@ -255,6 +267,11 @@ beforeEach(() => {
   MockVideoFrame.instances = [];
   MockVideoEncoder.instances = [];
   MockVideoEncoder.supportedCodecs = new Set();
+  MockVideoEncoder.supportedBitrateModes = new Set([
+    "constant",
+    "variable",
+    "quantizer",
+  ]);
   MockVideoEncoder.isConfigSupported.mockClear();
   behavior.autoOutput = true;
   behavior.shiftTimestamps = false;
@@ -279,7 +296,12 @@ describe("isWebCodecsExportSupported", () => {
 });
 
 describe("selectWebCodecsVideoConfig", () => {
-  const requested = () => MockVideoEncoder.isConfigSupported.mock.calls.map(([config]) => config.codec);
+  // An accepted candidate is probed twice in a row — VBR, then quantizer —
+  // so consecutive duplicates collapse into one asked-candidate entry.
+  const requested = () =>
+    MockVideoEncoder.isConfigSupported.mock.calls
+      .map(([config]) => config.codec)
+      .filter((codec, index, list) => index === 0 || list[index - 1] !== codec);
 
   it("returns the first supported candidate with the full encoder config", async () => {
     // jsdom's UA matches the WebKit heuristic; pin Chrome to check quality.
@@ -297,8 +319,71 @@ describe("selectWebCodecsVideoConfig", () => {
       latencyMode: "quality",
       hardwareAcceleration: "no-preference",
       avc: { format: "avc" },
+      bitrateMode: "quantizer",
+      quantizer: 23,
     });
     expect(requested()).toEqual(["avc1.640028"]);
+  });
+
+  it("maps each export quality to its H.264 quantizer", async () => {
+    MockVideoEncoder.supportedCodecs = new Set(["avc1.640028"]);
+    for (const [quality, qp] of [
+      ["low", 32],
+      ["medium", 27],
+      ["high", 23],
+      ["ultra", 19],
+    ] as const) {
+      const config = await selectWebCodecsVideoConfig({
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        quality,
+      });
+      expect(config?.bitrateMode).toBe("quantizer");
+      expect(config?.quantizer).toBe(qp);
+    }
+    // Unknown quality strings fall back to "high".
+    const fallback = await selectWebCodecsVideoConfig({
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      quality: "extreme",
+    });
+    expect(fallback?.quantizer).toBe(23);
+  });
+
+  it("keeps the VBR config when the engine rejects quantizer mode", async () => {
+    MockVideoEncoder.supportedCodecs = new Set(["avc1.640028"]);
+    MockVideoEncoder.supportedBitrateModes.delete("quantizer");
+    const config = await selectWebCodecsVideoConfig({
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      quality: "high",
+    });
+    expect(config?.codec).toBe("avc1.640028");
+    expect(config?.bitrateMode).toBeUndefined();
+    expect(config?.quantizer).toBeUndefined();
+  });
+
+  it("falls back to VBR when the quantizer probe throws", async () => {
+    MockVideoEncoder.supportedCodecs = new Set(["avc1.640028"]);
+    MockVideoEncoder.isConfigSupported
+      .mockImplementationOnce(async (config: VideoEncoderConfig) => ({
+        supported: true,
+        config,
+      }))
+      .mockImplementationOnce(async () => {
+        throw new TypeError("unparseable");
+      });
+    const config = await selectWebCodecsVideoConfig({
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      quality: "high",
+    });
+    expect(config?.bitrateMode).toBeUndefined();
+    expect(config?.quantizer).toBeUndefined();
   });
 
   it("falls through unsupported and throwing candidates in preference order", async () => {
@@ -506,6 +591,35 @@ describe("createWebCodecsMp4Encoder", () => {
     });
     expect(mp4.duration).toBeCloseTo(totalFrames / fps, 9);
     expect(mp4.description).toEqual(AVCC);
+  });
+
+  it("passes avc.quantizer on every encode() in quantizer mode and omits it in VBR mode", async () => {
+    const qpEncoder = createWebCodecsMp4Encoder({
+      config: { ...config1080p, bitrateMode: "quantizer", quantizer: 23 },
+      fps: 30,
+      totalFrames: 3,
+    });
+    const canvas = makeCanvas();
+    await qpEncoder.addFrame(canvas, 0);
+    await qpEncoder.addFrame(canvas, 1);
+    await qpEncoder.addFrame(canvas, 2);
+    await qpEncoder.finalize();
+    qpEncoder.close();
+    expect(lastEncoder().encoded.map((r) => r.quantizer)).toEqual([23, 23, 23]);
+
+    const vbrEncoder = createWebCodecsMp4Encoder({
+      config: config1080p,
+      fps: 30,
+      totalFrames: 2,
+    });
+    await vbrEncoder.addFrame(canvas, 0);
+    await vbrEncoder.addFrame(canvas, 1);
+    await vbrEncoder.finalize();
+    vbrEncoder.close();
+    expect(lastEncoder().encoded.map((r) => r.quantizer)).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 
   it("waits while encodeQueueSize > 8 and resumes on dequeue", async () => {

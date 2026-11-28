@@ -47,6 +47,31 @@ export const WEBCODECS_BITS_PER_PIXEL: Readonly<Record<WebCodecsExportQuality, n
     ultra: 0.15,
   });
 
+/**
+ * Per-quality H.264 quantizer (QP, range 0–51) used when the browser accepts
+ * `bitrateMode: "quantizer"`. Constant QP prices each frame by its actual
+ * coding complexity instead of chasing a rate-control budget: measured on
+ * Arsh's document it matched VBR's visual quality at ~3x smaller output.
+ * Unknown quality strings fall back to "high", matching the bpp map.
+ */
+export const WEBCODECS_H264_QUANTIZER: Readonly<Record<WebCodecsExportQuality, number>> =
+  Object.freeze({
+    low: 32,
+    medium: 27,
+    high: 23,
+    ultra: 19,
+  });
+
+/**
+ * A VideoEncoderConfig, optionally carrying the per-frame H.264 QP to pass
+ * through `encode(frame, { avc: { quantizer } })`. The extra property is a
+ * WebCodecs dictionary member browsers ignore in `configure()`; absent means
+ * the engine kept variable bitrate.
+ */
+export interface WebCodecsVideoEncoderConfig extends VideoEncoderConfig {
+  quantizer?: number;
+}
+
 /** Encode requests allowed in the queue before addFrame waits for a dequeue. */
 export const WEBCODECS_MAX_ENCODE_QUEUE_SIZE = 8;
 
@@ -109,6 +134,12 @@ function resolveBitsPerPixel(quality: string): number {
   return Object.prototype.hasOwnProperty.call(WEBCODECS_BITS_PER_PIXEL, quality)
     ? WEBCODECS_BITS_PER_PIXEL[quality as WebCodecsExportQuality]
     : WEBCODECS_BITS_PER_PIXEL.high;
+}
+
+function resolveQuantizer(quality: string): number {
+  return Object.prototype.hasOwnProperty.call(WEBCODECS_H264_QUANTIZER, quality)
+    ? WEBCODECS_H264_QUANTIZER[quality as WebCodecsExportQuality]
+    : WEBCODECS_H264_QUANTIZER.high;
 }
 
 /** Target bitrate in bits per second: round(width * height * fps * bpp). */
@@ -189,7 +220,7 @@ export function getWebCodecsLatencyMode(userAgent: string): "realtime" | "qualit
  */
 export async function selectWebCodecsVideoConfig(
   params: WebCodecsVideoParams
-): Promise<VideoEncoderConfig | null> {
+): Promise<WebCodecsVideoEncoderConfig | null> {
   const { width, height, fps } = params;
   assertPositiveInteger(width, "width");
   assertPositiveInteger(height, "height");
@@ -202,7 +233,7 @@ export async function selectWebCodecsVideoConfig(
 
   const bitrate = getWebCodecsBitrate(params);
   for (const candidate of getEligibleWebCodecsH264Candidates(params)) {
-    const config: VideoEncoderConfig = {
+    const config: WebCodecsVideoEncoderConfig = {
       codec: candidate.codec,
       width,
       height,
@@ -216,7 +247,28 @@ export async function selectWebCodecsVideoConfig(
     };
     try {
       const support = await VideoEncoder.isConfigSupported(config);
-      if (support.supported) return config;
+      if (support.supported) {
+        // Prefer constant-QP over VBR: equal perceptual quality at a
+        // fraction of the size. Probe it on the config the engine already
+        // accepted; engines without quantizer support keep VBR.
+        try {
+          const quantizerConfig: VideoEncoderConfig = {
+            ...config,
+            bitrateMode: "quantizer",
+          };
+          const quantizerSupport =
+            await VideoEncoder.isConfigSupported(quantizerConfig);
+          if (quantizerSupport.supported) {
+            return {
+              ...quantizerConfig,
+              quantizer: resolveQuantizer(params.quality),
+            };
+          }
+        } catch {
+          // Same parse-tolerant treatment as the main probe.
+        }
+        return config;
+      }
     } catch {
       // Engines throw TypeError for configs they cannot parse. Treat it as
       // unsupported and try the next candidate.
@@ -359,7 +411,7 @@ export function repairAvcDecoderConfigurationRecord(record: Uint8Array): Uint8Ar
 
 export interface CreateWebCodecsMp4EncoderOptions {
   /** A config returned by selectWebCodecsVideoConfig. */
-  config: VideoEncoderConfig;
+  config: WebCodecsVideoEncoderConfig;
   /** Output frame rate. Frame timestamps are derived from frame indices. */
   fps: number;
   /** Exact number of frames that will be added before finalize(). */
@@ -411,6 +463,10 @@ export function createWebCodecsMp4Encoder({
   assertPositiveInteger(totalFrames, "totalFrames");
 
   const codec = config.codec;
+  // Constant-QP mode: selectWebCodecsVideoConfig sets this when the engine
+  // accepted bitrateMode "quantizer"; undefined means VBR, and encode() then
+  // takes no per-frame avc options.
+  const quantizer = config.quantizer;
   const frameDurationUs = getWebCodecsFrameDurationUs(fps);
   const keyFrameInterval = getWebCodecsKeyFrameInterval(fps);
 
@@ -678,7 +734,11 @@ export function createWebCodecsMp4Encoder({
     pendingFrames.set(timestamp, frameIndex);
     firstTimestampOfInstance ??= timestamp;
     try {
-      instance.encode(frame, { keyFrame });
+      const encodeOptions: VideoEncoderEncodeOptions = { keyFrame };
+      if (typeof quantizer === "number") {
+        encodeOptions.avc = { quantizer };
+      }
+      instance.encode(frame, encodeOptions);
     } catch (error) {
       throw encoderError(`rejected frame ${frameIndex}: ${describeError(error)}`, error);
     }
