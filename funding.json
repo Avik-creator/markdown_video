@@ -1,0 +1,91 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.1.1",
+  "entity": {
+    "type": "individual",
+    "role": "maintainer",
+    "name": "Avik Mukherjee",
+    "email": "avikm744@gmail.com",
+    "description": "Independent developer from India. I build and maintain open source developer tools, with a focus on Postgres, systems work, and tools that let AI agents do real work.",
+    "webpageUrl": {
+      "url": "https://github.com/Avik-creator"
+    }
+  },
+  "projects": [
+    {
+      "guid": "markdown-video",
+      "name": "Markdown Video",
+      "description": "Markdown Video turns Markdown into real MP4 videos: scenes, code blocks, terminals, music, captions and 20+ locales. It ships as a browser editor, an npm CLI, and an MCP server so AI agents can render finished video end to end. Export runs fully in the browser with WebCodecs, and a self-hostable render worker handles server-side jobs. Funding goes to maintenance, new scene types, and keeping the hosted editor online and free.",
+      "webpageUrl": {
+        "url": "https://github.com/Avik-creator/markdown_video"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/Avik-creator/markdown_video"
+      },
+      "licenses": ["spdx:MIT"],
+      "tags": ["developer-tools", "animation", "artificial-intelligence", "web-development", "documentation"]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "github-sponsors",
+        "type": "payment-provider",
+        "address": "https://github.com/sponsors/Avik-creator",
+        "description": "GitHub Sponsors, monthly or one-time."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "supporter",
+        "status": "active",
+        "name": "Supporter",
+        "description": "Helps keep the project running.",
+        "amount": 5,
+        "currency": "USD",
+        "frequency": "monthly",
+        "channels": ["github-sponsors"]
+      },
+      {
+        "guid": "backer",
+        "status": "active",
+        "name": "Backer",
+        "description": "Name listed in the README Backers section.",
+        "amount": 25,
+        "currency": "USD",
+        "frequency": "monthly",
+        "channels": ["github-sponsors"]
+      },
+      {
+        "guid": "company-sponsor",
+        "status": "active",
+        "name": "Company sponsor",
+        "description": "Logo and link in the README while sponsoring, plus priority on issues.",
+        "amount": 100,
+        "currency": "USD",
+        "frequency": "monthly",
+        "channels": ["github-sponsors"]
+      },
+      {
+        "guid": "project-sponsor",
+        "status": "active",
+        "name": "Project sponsor",
+        "description": "Funds one batch of work. Logo in the README for six months.",
+        "amount": 350,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": ["github-sponsors"]
+      },
+      {
+        "guid": "any-amount",
+        "status": "active",
+        "name": "Any amount",
+        "description": "Grants and donations of any size.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": ["github-sponsors"]
+      }
+    ]
+  }
+}
