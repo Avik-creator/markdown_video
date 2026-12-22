@@ -271,6 +271,12 @@ markdown_video is free and open source, and maintained in my spare time. If it s
 
 [Neon](https://neon.com) supports markdown_video through the Neon Open Source Program.
 
+### Backers
+
+Thank you to everyone backing markdown_video at $25/month or more.
+
+<!-- Add backers here, newest first: [Name](https://github.com/username) -->
+
 ## 📄 License
 
 markdown_video is released under the [MIT License](LICENSE). You can use, modify, and distribute it, including for commercial purposes, as long as the copyright notice is kept.
