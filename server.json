@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Avik-creator/markdown-video",
+  "title": "Markdown Video",
+  "description": "Write video scripts in Markdown, validate them, and render real MP4 videos from your agent.",
+  "repository": {
+    "url": "https://github.com/Avik-creator/markdown_video",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "websiteUrl": "https://markdownvideo.avikmukherjee.com",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://markdownvideo.avikmukherjee.com/mcp"
+    }
+  ]
+}
