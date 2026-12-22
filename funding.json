@@ -33,6 +33,11 @@
         "type": "payment-provider",
         "address": "https://github.com/sponsors/Avik-creator",
         "description": "GitHub Sponsors, monthly or one-time."
+      },
+      {
+        "guid": "bank-transfer",
+        "type": "bank",
+        "description": "Bank transfer in India (INR). Details shared on request by email."
       }
     ],
     "plans": [
@@ -75,6 +80,16 @@
         "currency": "USD",
         "frequency": "one-time",
         "channels": ["github-sponsors"]
+      },
+      {
+        "guid": "dev-hardware",
+        "status": "active",
+        "name": "Development hardware",
+        "description": "Part of the cost of a 32GB laptop, replacing an 8GB M1 MacBook Air. The maintainer pays the rest. Milestones over 6 months: (1) publish 1080p and 4K render benchmarks, (2) test 1440p and 4K renders before every release, (3) make rendering measurably faster and publish the results. Public update every quarter.",
+        "amount": 95000,
+        "currency": "INR",
+        "frequency": "one-time",
+        "channels": ["bank-transfer"]
       },
       {
         "guid": "any-amount",
