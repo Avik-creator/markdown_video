@@ -54,7 +54,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "goldens:update": "node scripts/regenerate-goldens.mjs"
+    "goldens:update": "node scripts/regenerate-goldens.mjs",
+    "benchmark": "node scripts/benchmark.mjs"
   },
   "dependencies": {
     "pixelmatch": "8.0.0",
