@@ -4,6 +4,7 @@
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises"
 import { cpus, platform, release, tmpdir, totalmem } from "node:os"
 import path from "node:path"
+import { performance } from "node:perf_hooks"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 
@@ -30,11 +31,16 @@ async function main() {
   })
   const runs = parseRuns(values.runs)
   const resolutions = parseResolutions(values.resolutions, RESOLUTION_VALUES)
-  const inputPath = path.resolve(values.input)
+  // pnpm runs package scripts from the package directory; INIT_CWD is where the
+  // command was typed, which is what a relative --input should resolve against.
+  const inputPath = path.resolve(process.env.INIT_CWD ?? process.cwd(), values.input)
   const markdown = await readFile(inputPath, "utf8")
   const tempDir = await mkdtemp(path.join(tmpdir(), "mv-benchmark-"))
 
   async function render(resolution) {
+    // Time the whole call: result.elapsedSeconds stops before Chromium, the page
+    // server and temporary music files are cleaned up.
+    const started = performance.now()
     const result = await renderVideo({
       markdown,
       markdownBaseDir: path.dirname(inputPath),
@@ -43,8 +49,9 @@ async function main() {
       resolution,
       overwrite: true,
     })
+    const elapsedSeconds = (performance.now() - started) / 1000
     const { size } = await stat(result.outputPath)
-    return { ...result, sizeBytes: size }
+    return { ...result, elapsedSeconds, sizeBytes: size }
   }
 
   try {
