@@ -150,6 +150,16 @@ export const KV_BOOTSTRAP_STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS kv_store_expires_at_idx ON kv_store (expires_at)`,
   KV_SLIDING_WINDOW_FUNCTION_SQL,
+  // Projects people keep in their account; see lib/owned-projects.ts.
+  `CREATE TABLE IF NOT EXISTS owned_projects (
+    id text PRIMARY KEY,
+    owner_id bigint NOT NULL,
+    title text NOT NULL,
+    markdown text NOT NULL,
+    content_hash bytea NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (owner_id, content_hash)
+  )`,
 ];
 
 export async function bootstrapPostgresKv(execute: PgQueryExecutor): Promise<void> {

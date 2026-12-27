@@ -59,7 +59,7 @@ afterAll(async () => {
 describeWithPostgres("kv postgres integration", () => {
   it("bootstraps idempotently", async () => {
     await expect(bootstrapPostgresKv(execute)).resolves.toBeUndefined();
-    expect(KV_BOOTSTRAP_STATEMENTS.length).toBe(3);
+    expect(KV_BOOTSTRAP_STATEMENTS.length).toBe(4);
 
     const table = await execute(
       `SELECT column_name, data_type FROM information_schema.columns

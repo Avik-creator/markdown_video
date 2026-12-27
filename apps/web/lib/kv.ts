@@ -109,6 +109,16 @@ async function getBootstrappedPostgresStore(): Promise<PostgresKvStore> {
   return getPostgresStore(connectionString);
 }
 
+/** Run SQL on the Postgres backend, for data that is more than keys and values. */
+export async function getPostgresExecutor(): Promise<PgQueryExecutor> {
+  const connectionString = readPostgresConnectionString();
+  if (!connectionString) {
+    throw new KvConfigurationError();
+  }
+  await ensurePostgresBootstrapped(connectionString);
+  return createNeonExecutor(connectionString);
+}
+
 /**
  * Lazy expiry means expired rows are never returned by reads, but they still
  * occupy storage until deleted. Every write path (kvSet and rate-limit

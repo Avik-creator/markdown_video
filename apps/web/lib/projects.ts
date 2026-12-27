@@ -1,4 +1,5 @@
-import { kvExtend, kvGet, kvSet } from "@/lib/kv";
+import { getKvBackend, getPostgresExecutor, kvExtend, kvGet, kvSet } from "@/lib/kv";
+import { readOwnedMarkdown } from "@/lib/owned-projects";
 import {
   parseProjectJson,
   parseProjectMarkdown,
@@ -7,7 +8,8 @@ import {
 
 /**
  * How long a shared project is kept after it was last opened. Links and embeds
- * in use therefore keep working, while forgotten ones are cleaned up.
+ * in use therefore keep working, while forgotten ones are cleaned up. Projects
+ * kept in an account do not expire.
  */
 export const PROJECT_TTL_DAYS = 90;
 const PROJECT_TTL_SECONDS = PROJECT_TTL_DAYS * 24 * 60 * 60;
@@ -26,7 +28,11 @@ export async function saveProject(id: string, markdown: string): Promise<void> {
 
 /** Load a project and restart its lifetime. Null when it does not exist. */
 export async function openProject(id: string): Promise<string | null> {
-  const stored = await kvGet(projectKey(id));
+  const [stored, owned] = await Promise.all([
+    kvGet(projectKey(id)),
+    getKvBackend() === "postgres" ? getPostgresExecutor().then((execute) => readOwnedMarkdown(execute, id)) : null,
+  ]);
+  if (owned !== null) return owned;
   const markdown = stored === null ? null : parseProjectMarkdown(parseProjectJson(stored));
   if (markdown === null) return null;
   try {

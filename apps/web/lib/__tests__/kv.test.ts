@@ -275,7 +275,7 @@ describe("kv facade postgres backend", () => {
     expect(statements[2]).toMatch(/CREATE OR REPLACE FUNCTION kv_sliding_window_check/);
     // The second read does not repeat the bootstrap.
     expect(
-      statements.filter((s) => s.includes("CREATE TABLE IF NOT EXISTS")).length
+      statements.filter((s) => s.includes("CREATE TABLE IF NOT EXISTS kv_store")).length
     ).toBe(1);
   });
 

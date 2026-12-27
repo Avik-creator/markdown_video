@@ -6,8 +6,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Input } from "@components/ui/input"
 import { Label } from "@components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@components/ui/tabs"
-import { AlertCircle, Copy, Check, Link, Code, Share2 } from "lucide-react"
+import { AlertCircle, Copy, Check, FolderHeart, Link, Code, Share2 } from "lucide-react"
+import { AccountProjects } from "@components/video-editor/account-projects"
 import { toEmbedUrl } from "@/lib/embed-url"
+import { useAccount } from "@/lib/use-account"
 import { useVideoStore } from "@/lib/use-video-store"
 import {
   buildInlineShareLink,
@@ -111,6 +113,10 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
   const markdown = useVideoStore((state) => state.markdown)
   const aspectRatio = useVideoStore((state) => state.aspectRatio)
 
+  const { account, keep, remove, signOut } = useAccount(open)
+  const [keepState, setKeepState] = useState<"idle" | "keeping" | "kept">("idle")
+  const [keepError, setKeepError] = useState<string | null>(null)
+
   const embedSizes = {
     small: { width: 560, height: 315 },
     medium: { width: 853, height: 480 },
@@ -146,6 +152,8 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
     }
 
     let cancelled = false
+    setKeepState("idle")
+    setKeepError(null)
     setIsGenerating(true)
     setShareLink("")
     setShareError(null)
@@ -173,6 +181,20 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
       cancelled = true
     }
   }, [open, markdown])
+
+  const handleKeep = async () => {
+    setKeepState("keeping")
+    setKeepError(null)
+    try {
+      const projectId = await keep(markdown)
+      setShareLink(`${window.location.origin}/editor?project=${encodeURIComponent(projectId)}`)
+      setShareError(null)
+      setKeepState("kept")
+    } catch (error) {
+      setKeepError(error instanceof Error ? error.message : "The project could not be kept.")
+      setKeepState("idle")
+    }
+  }
 
   const getEmbedCode = (width: number, height: number) => {
     if (!shareLink) return ""
@@ -248,16 +270,22 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
           </div>
         )}
 
-        <Tabs defaultValue="link" className="mt-4">
+        <Tabs defaultValue="link" className="mt-4 min-w-0">
           <TabsList className="bg-surface dark:bg-surface w-full">
             <TabsTrigger value="link" className="flex-1 data-[state=active]:bg-panel-raised dark:data-[state=active]:bg-panel-raised data-[state=active]:text-foreground dark:data-[state=active]:text-foreground">
-              <Link className="w-4 h-4 mr-2" aria-hidden="true" />
+              <Link className="mr-2 hidden h-4 w-4 sm:block" aria-hidden="true" />
               Share Link
             </TabsTrigger>
             <TabsTrigger value="embed" className="flex-1 data-[state=active]:bg-panel-raised dark:data-[state=active]:bg-panel-raised data-[state=active]:text-foreground dark:data-[state=active]:text-foreground">
-              <Code className="w-4 h-4 mr-2" aria-hidden="true" />
+              <Code className="mr-2 hidden h-4 w-4 sm:block" aria-hidden="true" />
               Embed Code
             </TabsTrigger>
+            {account?.available && (
+              <TabsTrigger value="projects" className="flex-1 data-[state=active]:bg-panel-raised dark:data-[state=active]:bg-panel-raised data-[state=active]:text-foreground dark:data-[state=active]:text-foreground">
+                <FolderHeart className="mr-2 hidden h-4 w-4 sm:block" aria-hidden="true" />
+                Your Projects
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="link" className="mt-4 space-y-4">
@@ -290,18 +318,43 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
               type="button"
               onClick={handleNativeShare}
               disabled={!canNativeShare || isGenerating || !shareLink}
-              className="w-full gap-2 bg-foreground dark:bg-foreground hover:bg-foreground/90 dark:hover:bg-foreground/90 text-foreground dark:text-background border-0 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full gap-2 bg-foreground dark:bg-foreground hover:bg-foreground/90 dark:hover:bg-foreground/90 text-background dark:text-background border-0 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Share2 className="w-4 h-4" aria-hidden="true" />
               Share via...
             </Button>
 
+            {account?.user && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleKeep}
+                disabled={isGenerating || markdown.length === 0 || keepState !== "idle"}
+                className="w-full border border-border bg-panel hover:bg-surface dark:bg-surface"
+              >
+                {keepState === "kept"
+                  ? "Kept in your account"
+                  : keepState === "keeping"
+                    ? "Keeping..."
+                    : "Keep in your account"}
+              </Button>
+            )}
+            {keepError && <p role="alert" className="text-sm text-destructive">{keepError}</p>}
+
             <div className="bg-surface dark:bg-surface rounded-lg p-4 text-sm text-muted-foreground dark:text-muted-foreground">
               <p>
-                Smaller projects are encoded directly in the link. Larger projects are stored until nobody has opened them for 90 days.
+                {keepState === "kept"
+                  ? "This link works until you delete the project under Your Projects. Later edits are not included."
+                  : "Smaller projects are encoded directly in the link. Larger projects are stored until nobody has opened them for 90 days."}
               </p>
             </div>
           </TabsContent>
+
+          {account?.available && (
+            <TabsContent value="projects" className="mt-4">
+              <AccountProjects account={account} onDelete={remove} onSignOut={signOut} />
+            </TabsContent>
+          )}
 
           <TabsContent value="embed" className="mt-4 space-y-4">
             <div className="space-y-2">
@@ -317,7 +370,7 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
                     onClick={() => setEmbedSize(key)}
                     className={
                       embedSize === key
-                        ? "bg-foreground dark:bg-foreground text-foreground dark:text-background"
+                        ? "bg-foreground dark:bg-foreground text-background dark:text-background"
                         : "bg-panel dark:bg-surface border-border dark:border-border text-foreground dark:text-foreground hover:bg-surface dark:hover:bg-surface"
                     }
                   >

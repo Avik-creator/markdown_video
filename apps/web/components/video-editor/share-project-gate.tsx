@@ -168,7 +168,7 @@ export function ShareProjectGate({ initialMarkdown }: ShareProjectGateProps) {
             <Button
               type="button"
               onClick={acceptSharedProject}
-              className="border-0 bg-foreground text-foreground hover:bg-foreground/90 dark:bg-foreground dark:text-background dark:hover:bg-foreground/90"
+              className="border-0 bg-foreground text-background hover:bg-foreground/90 dark:bg-foreground dark:text-background dark:hover:bg-foreground/90"
             >
               Load shared project
             </Button>

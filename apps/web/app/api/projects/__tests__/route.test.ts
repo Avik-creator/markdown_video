@@ -18,6 +18,8 @@ const {
 }));
 
 vi.mock("@/lib/kv", () => ({
+  getKvBackend: () => "redis",
+  getPostgresExecutor: vi.fn(),
   kvExtend,
   kvGet,
   kvSet,
