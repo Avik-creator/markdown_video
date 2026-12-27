@@ -298,7 +298,7 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
 
             <div className="bg-surface dark:bg-surface rounded-lg p-4 text-sm text-muted-foreground dark:text-muted-foreground">
               <p>
-                Smaller projects are encoded directly in the link. Larger projects use temporary storage and expire after 7 days.
+                Smaller projects are encoded directly in the link. Larger projects are stored until nobody has opened them for 90 days.
               </p>
             </div>
           </TabsContent>

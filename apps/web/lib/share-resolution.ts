@@ -1,8 +1,7 @@
 import { headers } from "next/headers"
 import type { ShareLinkErrorKind } from "@components/video-editor/share-link-error"
 import { enforceProjectReadRateLimit } from "@/lib/rate-limit"
-import { parseProjectJson, parseProjectMarkdown } from "@/lib/project-storage"
-import { kvGet } from "@/lib/kv"
+import { openProject } from "@/lib/projects"
 import { decodeShareMarkdownPayload } from "@markdown-video/core"
 
 export type ShareResolution =
@@ -66,14 +65,7 @@ export async function resolveSharedMarkdown(mdParam: string | undefined, project
     }
 
     try {
-      // The facade returns plain strings on every backend; parseProjectJson
-      // recovers the versioned wrapper, legacy plain strings, and corrupted
-      // scalars into the shapes parseProjectMarkdown normalizes (see
-      // lib/project-storage).
-      const storedValue = await kvGet(`project:${projectParam}`)
-      const parsedMarkdown = storedValue === null
-        ? null
-        : parseProjectMarkdown(parseProjectJson(storedValue))
+      const parsedMarkdown = await openProject(projectParam)
       if (parsedMarkdown === null) {
         return { status: "error", kind: "project-not-found" }
       }

@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const {
+  kvExtend,
   kvGet,
   kvSet,
   kvConfigured,
   enforceProjectReadRateLimit,
   enforceProjectWriteRateLimit,
 } = vi.hoisted(() => ({
+  kvExtend: vi.fn(),
   kvGet: vi.fn(),
   kvSet: vi.fn(),
   kvConfigured: vi.fn(),
@@ -16,6 +18,7 @@ const {
 }));
 
 vi.mock("@/lib/kv", () => ({
+  kvExtend,
   kvGet,
   kvSet,
   isKvConfigured: kvConfigured,
@@ -31,7 +34,7 @@ vi.mock("@/lib/rate-limit", () => ({
 import { GET, POST } from "../route";
 
 const ONE_MEBIBYTE = 1024 * 1024;
-const PROJECT_TTL_SECONDS = 60 * 60 * 24 * 7;
+const PROJECT_TTL_SECONDS = 60 * 60 * 24 * 90;
 
 function postBody(body: string) {
   return new NextRequest("http://localhost/api/projects", {
@@ -73,6 +76,7 @@ function getProject(id?: string) {
 
 describe("/api/projects", () => {
   beforeEach(() => {
+    kvExtend.mockReset();
     kvGet.mockReset();
     kvSet.mockReset();
     kvConfigured.mockReset();
@@ -85,7 +89,7 @@ describe("/api/projects", () => {
     kvSet.mockResolvedValue(undefined);
   });
 
-  it("creates a project with the existing response shape and 7-day TTL", async () => {
+  it("creates a project with the existing response shape and 90-day TTL", async () => {
     const response = await POST(validPost("!scene\n!text\nHello"));
 
     expect(response.status).toBe(200);
@@ -299,5 +303,25 @@ describe("/api/projects", () => {
 
     expect(response.status).toBe(429);
     expect(kvGet).not.toHaveBeenCalled();
+  });
+
+  it("keeps an opened project for another full period", async () => {
+    kvGet.mockResolvedValue(JSON.stringify({ v: 1, markdown: "stored" }));
+    await GET(getProject("abcDEF123-_"));
+    expect(kvExtend).toHaveBeenCalledWith("project:abcDEF123-_", PROJECT_TTL_SECONDS);
+  });
+
+  it("still returns the project when renewing it fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    kvGet.mockResolvedValue(JSON.stringify({ v: 1, markdown: "stored" }));
+    kvExtend.mockRejectedValue(new Error("down"));
+    const response = await GET(getProject("abcDEF123-_"));
+    expect(await response.json()).toEqual({ markdown: "stored" });
+  });
+
+  it("does not renew a project that does not exist", async () => {
+    kvGet.mockResolvedValue(null);
+    expect((await GET(getProject("abcDEF123-_"))).status).toBe(404);
+    expect(kvExtend).not.toHaveBeenCalled();
   });
 });

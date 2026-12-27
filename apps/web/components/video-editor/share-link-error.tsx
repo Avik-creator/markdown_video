@@ -25,7 +25,7 @@ const ERROR_CONTENT: Record<ShareLinkErrorKind, { title: string; description: st
   "project-not-found": {
     title: "Shared project unavailable",
     description:
-      "This temporary project has expired or does not exist. Shared projects are kept for 7 days. Ask the sender for a fresh link.",
+      "This project has expired or does not exist. Shared projects are kept for 90 days after they were last opened. Ask the sender for a fresh link.",
   },
   "project-unavailable": {
     title: "Could not load the shared project",

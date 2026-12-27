@@ -202,6 +202,21 @@ export async function kvSet(
   throw new KvConfigurationError();
 }
 
+/** Restart the lifetime of an existing entry. Does nothing when it is gone. */
+export async function kvExtend(key: string, ttlSeconds: number): Promise<void> {
+  const backend = getKvBackend();
+  if (backend === "postgres") {
+    const store = await getBootstrappedPostgresStore();
+    await store.extend(key, ttlSeconds);
+    return;
+  }
+  if (backend === "redis") {
+    await getRedis().expire(key, ttlSeconds);
+    return;
+  }
+  throw new KvConfigurationError();
+}
+
 /* --------------------------------------------------------------------------
  * Atomic sliding-window rate limiting
  * ------------------------------------------------------------------------ */

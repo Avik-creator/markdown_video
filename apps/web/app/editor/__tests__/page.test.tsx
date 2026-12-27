@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   enforceProjectReadRateLimit,
   getRequestHeaders,
+  kvExtend,
   kvGet,
   shareLinkErrorComponent,
   shareProjectGateComponent,
@@ -10,6 +11,7 @@ const {
 } = vi.hoisted(() => ({
   enforceProjectReadRateLimit: vi.fn(),
   getRequestHeaders: vi.fn(),
+  kvExtend: vi.fn(),
   kvGet: vi.fn(),
   shareLinkErrorComponent: () => null,
   shareProjectGateComponent: () => null,
@@ -25,6 +27,7 @@ vi.mock("@/lib/rate-limit", () => ({
 }));
 
 vi.mock("@/lib/kv", () => ({
+  kvExtend,
   kvGet,
 }));
 

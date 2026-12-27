@@ -161,6 +161,7 @@ export async function bootstrapPostgresKv(execute: PgQueryExecutor): Promise<voi
 export type PostgresKvStore = {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSeconds: number): Promise<void>;
+  extend(key: string, ttlSeconds: number): Promise<void>;
   pruneExpired(): Promise<void>;
   slidingWindowCheck(args: {
     key: string;
@@ -194,6 +195,14 @@ export function createPostgresKvStore(execute: PgQueryExecutor): PostgresKvStore
          SET value = EXCLUDED.value,
              expires_at = EXCLUDED.expires_at`,
         [key, value, ttlSeconds]
+      );
+    },
+
+    async extend(key, ttlSeconds) {
+      await execute(
+        `UPDATE kv_store SET expires_at = now() + $2 * interval '1 second'
+         WHERE key = $1 AND expires_at > now()`,
+        [key, ttlSeconds]
       );
     },
 
