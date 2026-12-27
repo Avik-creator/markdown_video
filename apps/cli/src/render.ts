@@ -20,7 +20,7 @@ import { assertFfmpegReady } from "./ffmpeg-check.js"
 import { buildFfmpegArgs, startFfmpeg, type FFmpegProcess } from "./ffmpeg.js"
 import { prepareMusicInput } from "./music.js"
 import { resolveOutputPath } from "./paths.js"
-import type { ImageLoadFailure } from "./image-warnings.js"
+import { imageFailureMessage, type ImageLoadFailure } from "./image-warnings.js"
 import { serveRenderPage, type RenderPageServer } from "./static-server.js"
 import {
   resolveRenderSettings,
@@ -68,6 +68,8 @@ export interface RenderVideoOptions {
    * frames that already contain them.
    */
   burnCaptions?: boolean | undefined
+  /** Stop at the first image that does not load, instead of leaving it out. */
+  failOnImageError?: boolean | undefined
   signal?: AbortSignal | undefined
   onProgress?: ((progress: RenderProgress) => void) | undefined
 }
@@ -146,7 +148,7 @@ function progress(
   options.onProgress?.(update)
 }
 
-function validateMarkdown(markdown: string) {
+export function validateMarkdown(markdown: string) {
   if (!markdown.trim()) {
     throw new UsageError("Markdown input is empty.")
   }
@@ -480,6 +482,10 @@ export async function renderVideo(
       throwIfAborted(options.signal)
       const time = Math.min(frame / fps, totalDuration)
       await session.page.evaluate((t) => window.__mv!.seek(t), time)
+      if (options.failOnImageError) {
+        const [failure] = await readImageFailures(session.page)
+        if (failure) throw new RenderError(imageFailureMessage(failure))
+      }
       const jpeg = await session.captureTarget.screenshot({
         type: "jpeg",
         quality: jpegQuality,

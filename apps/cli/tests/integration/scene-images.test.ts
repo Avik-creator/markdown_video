@@ -1,11 +1,15 @@
+import { existsSync } from "node:fs"
+import { mkdtemp, rm } from "node:fs/promises"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
+import path from "node:path"
 
 import { PNG } from "pngjs"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { main } from "../../src/cli-main.js"
-import { renderFrames } from "../../src/render.js"
+import { renderFrames, renderVideo } from "../../src/render.js"
 
 const integration = describe.skipIf(process.env.MV_SKIP_INTEGRATION === "1")
 
@@ -67,6 +71,47 @@ integration("scene images", () => {
     })
 
     expect(result.imageFailures).toEqual([{ src, reason: "failed" }])
+  }, 60_000)
+
+  it("stops a video at the first missing image when asked to, leaving no output", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "mv-strict-image-"))
+    const src = `${origin}/missing.svg`
+    let framesCaptured = 0
+    try {
+      await expect(
+        renderVideo({
+          markdown: imageScene(src),
+          outputPath: "out.mp4",
+          cwd: dir,
+          resolution: "480p",
+          failOnImageError: true,
+          onProgress: (progress) => {
+            if (progress.phase === "capturing") framesCaptured += 1
+          },
+        }),
+      ).rejects.toThrow(`Image could not be loaded: ${src}`)
+      expect(framesCaptured).toBe(0)
+      expect(existsSync(path.join(dir, "out.mp4"))).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("still renders a script with errors by default, after reporting them", async () => {
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true)
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true)
+    try {
+      const code = await main([
+        "preview", "--markdown", "!scene\n!duration 1\n!txt\nhi\n",
+        "--times", "0", "--resolution", "480p", "--json",
+      ])
+      expect(code).toBe(0)
+      expect(String(stderr.mock.calls[0]?.[0])).toContain('<script>:3: error: Unknown directive "!txt"')
+      expect(JSON.parse(String(stdout.mock.calls[0]?.[0])).frames).toHaveLength(1)
+    } finally {
+      stdout.mockRestore()
+      stderr.mockRestore()
+    }
   }, 60_000)
 
   it("warns on stderr and says when the network policy blocked the image", async () => {

@@ -47,6 +47,10 @@ inputs:
     description: Allow remote http(s) browser requests for image scenes; set false for untrusted markdown (true or false)
     required: false
     default: "true"
+  strict:
+    description: Fail the step when the script has errors or an image does not load (true or false)
+    required: false
+    default: "false"
   upload-release-asset:
     description: Upload the rendered file to a GitHub release with gh release upload --clobber (true or false)
     required: false
@@ -167,6 +171,7 @@ runs:
         MV_LOCALE: ${{ inputs.locale }}
         MV_OVERWRITE: ${{ inputs.overwrite }}
         MV_ALLOW_REMOTE_NETWORK: ${{ inputs.allow-remote-network }}
+        MV_STRICT: ${{ inputs.strict }}
       run: bash "$GITHUB_ACTION_PATH/scripts/render.sh" "${{ steps.source.outputs.renderer-root }}"
 
     - name: Upload release asset

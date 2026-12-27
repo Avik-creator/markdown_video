@@ -207,7 +207,8 @@ function sanitizeStderr(stderr: string) {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, MAX_STDERR_CHARS);
+    // The CLI lists script warnings first and the fatal error last.
+    .slice(-MAX_STDERR_CHARS);
 }
 
 function isAbortLike(error: unknown) {

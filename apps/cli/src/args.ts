@@ -13,6 +13,13 @@ export interface InstallBrowserCliArgs {
   help: boolean
 }
 
+export interface ValidateCliArgs {
+  inputPath: string | null
+  markdown: string | null
+  json: boolean
+  help: boolean
+}
+
 export interface CliArgs {
   command: "render"
   inputPath: string | null
@@ -29,6 +36,7 @@ export interface CliArgs {
   allowOutsideCwd: boolean
   denyRemoteNetwork: boolean
   burnCaptions: boolean
+  strict: boolean
   ffmpegPath?: string | undefined
   chromiumExecutablePath?: string | undefined
   help: boolean
@@ -44,6 +52,7 @@ export interface PreviewCliArgs {
   locale?: string | undefined
   json: boolean
   outputDir: string | null
+  strict: boolean
   overwrite: boolean
   allowOutsideCwd: boolean
   denyRemoteNetwork: boolean
@@ -94,6 +103,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
         "allow-outside-cwd": { type: "boolean" },
         "deny-remote-network": { type: "boolean" },
         "burn-captions": { type: "boolean" },
+        strict: { type: "boolean" },
         ffmpeg: { type: "string" },
         chromium: { type: "string" },
         help: { type: "boolean", short: "h" },
@@ -144,6 +154,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
     allowOutsideCwd: parsed.values["allow-outside-cwd"] === true,
     denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
     burnCaptions: parsed.values["burn-captions"] === true,
+    strict: parsed.values.strict === true,
     ffmpegPath: stringValue(parsed.values.ffmpeg),
     chromiumExecutablePath: stringValue(parsed.values.chromium),
     help: parsed.values.help === true,
@@ -182,6 +193,7 @@ export function parsePreviewCliArgs(argv: string[]): PreviewCliArgs {
         locale: { type: "string" },
         json: { type: "boolean" },
         "output-dir": { type: "string" },
+        strict: { type: "boolean" },
         overwrite: { type: "boolean" },
         "allow-outside-cwd": { type: "boolean" },
         "deny-remote-network": { type: "boolean" },
@@ -212,6 +224,7 @@ export function parsePreviewCliArgs(argv: string[]): PreviewCliArgs {
     locale: stringValue(parsed.values.locale),
     json: parsed.values.json === true,
     outputDir: stringValue(parsed.values["output-dir"]) ?? null,
+    strict: parsed.values.strict === true,
     overwrite: parsed.values.overwrite === true,
     allowOutsideCwd: parsed.values["allow-outside-cwd"] === true,
     denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
@@ -296,6 +309,41 @@ export function parseDiffCliArgs(argv: string[]): DiffCliArgs {
     allowOutsideCwd: parsed.values["allow-outside-cwd"] === true,
     denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
     chromiumExecutablePath: stringValue(parsed.values.chromium),
+    help: parsed.values.help === true,
+  }
+}
+
+export function parseValidateCliArgs(argv: string[]): ValidateCliArgs {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      strict: true,
+      options: {
+        markdown: { type: "string", short: "m" },
+        json: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+    })
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error))
+  }
+
+  if (parsed.positionals.length > 1) {
+    throw new UsageError(`Unexpected positional argument: ${parsed.positionals[1]}`)
+  }
+
+  const inputPath = parsed.positionals[0] ?? null
+  const markdown = stringValue(parsed.values.markdown) ?? null
+  if (inputPath && markdown !== null) {
+    throw new UsageError("Use either an input file or --markdown, not both.")
+  }
+
+  return {
+    inputPath,
+    markdown,
+    json: parsed.values.json === true,
     help: parsed.values.help === true,
   }
 }

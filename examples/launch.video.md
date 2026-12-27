@@ -133,7 +133,7 @@ animation: slideUp
 npm install -g markdown-video
 size: lg
 color: #fff4ec
-fontFamily: jetbrains
+fontFamily: mono
 animation: fadeIn
 
 ---

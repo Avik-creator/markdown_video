@@ -78,6 +78,7 @@ For a manual run in a repository that does not want to mutate a release, omit
 | `locale` | empty | Optional CLI locale override such as `en`, `es`, or `pt-BR`. |
 | `overwrite` | `false` | Pass the CLI `--overwrite` flag. Accepted values are exactly `true` or `false`. |
 | `allow-remote-network` | `true` | Preserve the CLI's default image-scene semantics. Set to `false` for untrusted markdown to pass `--deny-remote-network` and permit only loopback/data/blob browser requests. |
+| `strict` | `false` | Pass the CLI `--strict` flag, so the step fails when the script has errors or an image does not load. Accepted values are exactly `true` or `false`. |
 | `upload-release-asset` | `false` | Upload the rendered file with `gh release upload --clobber`. Accepted values are exactly `true` or `false`. |
 | `release-tag` | release event tag | Tag passed to `gh release upload`. Required for manual/upload runs outside a release event. |
 | `github-token` | `${{ github.token }}` | Token interpolated only into the final upload step's `gh` child process. It is not exported during dependency installation, Chromium rendering, or ffmpeg work. |

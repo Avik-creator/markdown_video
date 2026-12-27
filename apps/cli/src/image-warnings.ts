@@ -23,6 +23,10 @@ function describeReason(
   return ""
 }
 
+export function imageFailureMessage(failure: ImageLoadFailure) {
+  return `Image could not be loaded: ${describeSource(failure.src)}`
+}
+
 /** One stderr line per image that is missing from the rendered frames. */
 export function formatImageWarnings(
   failures: ImageLoadFailure[],

@@ -134,12 +134,24 @@ markdown-video --markdown "<markdown>" --output <output.mp4>
 | `--allow-outside-cwd` | Permit output outside the current working directory. By default output must remain inside cwd. |
 | `--deny-remote-network` | Block non-loopback browser requests. Use for untrusted markdown; `data:`/`blob:` images still work. |
 | `--burn-captions` | Composite generated captions into the DOM before capture, so no ffmpeg subtitles filter or libass build is needed. |
+| `--strict` | Exit with code 1 instead of rendering when the script has errors, or when an image does not load. |
 | `--ffmpeg <path>` | ffmpeg executable. Default: `FFMPEG_BIN`, then `ffmpeg` on PATH. |
 | `--chromium <path>` | Chrome/Chromium executable. Default: Playwright-managed Chromium. |
 | `-v, --version` | Print the package version. |
 | `-h, --help` | Print help. |
 
 Input and output paths must be different files. MP4 output is H.264/yuv420p in an `.mp4` container. If present, music is encoded as AAC at 128 kbps. GIF output uses palette generation and Bayer dithering and loops forever.
+
+Before rendering, script problems are printed to stderr as `file.md:3: error: ...`. They do not stop the render unless `--strict` is passed, because the parser always falls back to something it can draw.
+
+### `markdown-video validate`
+
+```text
+markdown-video validate <input.md> [--json]
+markdown-video validate - [--json]                           # read stdin
+```
+
+Checks a script with the same validation the editor and MCP server use, without starting Chromium or ffmpeg. `--json` prints one object: `{valid,errors:[{line,severity,message,suggestion}],warnings:[...]}`. The exit status is `0` when there are no errors, `1` when the script has errors, and `2` for usage errors.
 
 ### `markdown-video preview`
 
@@ -161,7 +173,7 @@ Choose exactly one output mode:
 | `--json` | Print exactly one JSON object to stdout: `{duration,width,height,frames:[{time,pngBase64}]}`. No extra stdout text is emitted; diagnostics use stderr. |
 | `--output-dir <dir>` | Write numbered files such as `frame-001-t0.000s.png`. Existing files are protected unless `--overwrite` is passed. |
 
-Relevant render flags are supported: `--resolution` (`480p` through `4k`; default `1080p`), `--aspect-ratio` (`16:9`, `9:16`, `1:1`, `4:3`), `--locale`, `--deny-remote-network`, and `--chromium`. Encoding-specific flags such as `--quality`, `--speed`, `--fps`, `--format`, and `--burn-captions` do not apply because direct PNG capture invokes no video encoder. `--output-dir` is confined to the current working directory unless `--allow-outside-cwd` is explicit.
+Relevant render flags are supported: `--resolution` (`480p` through `4k`; default `1080p`), `--aspect-ratio` (`16:9`, `9:16`, `1:1`, `4:3`), `--locale`, `--deny-remote-network`, `--strict`, and `--chromium`. Encoding-specific flags such as `--quality`, `--speed`, `--fps`, `--format`, and `--burn-captions` do not apply because direct PNG capture invokes no video encoder. `--output-dir` is confined to the current working directory unless `--allow-outside-cwd` is explicit.
 
 ### `markdown-video diff`
 
@@ -358,7 +370,7 @@ egress.
 Each frame waits for its images to load and decode, for up to 15 seconds per
 image. An image that fails or times out is left out of the frames, and
 `render`, `preview` and `diff` print a warning naming it on stderr. The exit
-code does not change. The programmatic API returns the same list as
+code does not change unless `--strict` is passed. The programmatic API returns the same list as
 `imageFailures`.
 
 Markdown-relative image paths are not currently resolved to files beside the
