@@ -434,9 +434,22 @@ markdown-video render video.md -o video.mp4 \
 
 ## Captions
 
-Top-level `!text` scenes automatically produce `<output-stem>.srt` and `<output-stem>.vtt` beside the video. Cue timing uses the same scene timeline math as rendering, including staggered line reveal times. Existing sidecars are protected unless `--overwrite` is passed.
+Top-level `!text` scenes and `!voice` narration automatically produce `<output-stem>.srt` and `<output-stem>.vtt` beside the video. Cue timing uses the same scene timeline math as rendering, including staggered line reveal times. Existing sidecars are protected unless `--overwrite` is passed.
 
 `--burn-captions` additionally renders captions in the browser inside the captured scene. Burn-in therefore uses the bundled web fonts, matches sidecar timing exactly, handles non-Latin text with the same font coverage as scenes, and does not require libass, fontconfig provisioning, or ffmpeg's `subtitles` filter.
+
+## Performance
+
+Time for a whole render at 30 fps on an Apple M1 with 8 GB of memory:
+
+| Script | Resolution | 0.1.0 | 0.2.0 |
+| --- | --- | ---: | ---: |
+| `examples/release.video.md` (6 s) | 1080p | 15.1 s | 2.4 s |
+| `examples/release.video.md` (6 s) | 4K | 19.2 s | 4.4 s |
+| `examples/launch.video.md` (27 s) | 1080p | 57.3 s | 6.1 s |
+| `examples/launch.video.md` (27 s) | 4K | not measured | 16.2 s |
+
+`release` is the median of three runs, `launch` a single run. Scripts with long still moments gain the most, because unchanged frames are reused. Measure your own with `pnpm --filter markdown-video benchmark --input <script>` in a repository checkout.
 
 ## Network and path safety
 
