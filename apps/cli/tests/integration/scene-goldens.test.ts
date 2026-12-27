@@ -3,7 +3,6 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 import * as jsqr from "jsqr"
-import pixelmatch from "pixelmatch"
 import { PNG } from "pngjs"
 import { beforeAll, describe, expect, it } from "vitest"
 
@@ -23,20 +22,39 @@ const samples = [
   ...TRANSITIONS.map((name, scene) => ({ name: `transition-${name}`, time: scene + 0.35 })),
 ]
 
-/** Share of the pixels drawn in either picture that differ between them. */
-function drawnPixelDifference(actual: PNG, golden: PNG) {
-  const { width, height } = golden
-  const mismatched = pixelmatch(actual.data, golden.data, null, width, height, {
-    threshold: 0.18,
-    includeAA: false,
-  })
-  let drawn = 0
-  for (let offset = 0; offset < golden.data.length; offset += 4) {
-    const differsFromCorner = (image: PNG) =>
-      [0, 1, 2].some((channel) => Math.abs(image.data[offset + channel]! - image.data[channel]!) > 24)
-    if (differsFromCorner(golden) || differsFromCorner(actual)) drawn += 1
+const BLOCK = 8
+
+/** Average color of each 8x8 block, which hides how a platform smooths fonts. */
+function blockColors(image: PNG) {
+  const columns = Math.floor(image.width / BLOCK)
+  const rows = Math.floor(image.height / BLOCK)
+  const blocks = new Float64Array(columns * rows * 3)
+  for (let y = 0; y < rows * BLOCK; y += 1) {
+    for (let x = 0; x < columns * BLOCK; x += 1) {
+      const block = (Math.floor(y / BLOCK) * columns + Math.floor(x / BLOCK)) * 3
+      for (let channel = 0; channel < 3; channel += 1) {
+        blocks[block + channel]! += image.data[(y * image.width + x) * 4 + channel]! / BLOCK ** 2
+      }
+    }
   }
-  return { ratio: mismatched / Math.max(drawn, 1), drawn }
+  return blocks
+}
+
+/**
+ * Difference relative to how much is drawn on the background, so a small scene
+ * counts as much as a full-screen one. Goldens come from macOS. The same scene
+ * on Linux measured up to 0.16, and the most similar other scene 0.42.
+ */
+function pictureDifference(actual: PNG, golden: PNG) {
+  const [a, b] = [blockColors(actual), blockColors(golden)]
+  let difference = 0
+  let drawn = 0
+  for (let index = 0; index < b.length; index += 1) {
+    const channel = index % 3
+    difference += Math.abs(a[index]! - b[index]!)
+    drawn += Math.max(Math.abs(a[index]! - a[channel]!), Math.abs(b[index]! - b[channel]!))
+  }
+  return { difference: difference / Math.max(drawn, 1), drawn }
 }
 
 integration("scene goldens", () => {
@@ -65,12 +83,12 @@ integration("scene goldens", () => {
     ({ name, index }) => {
       const goldenPath = path.join(goldensDir, `${name}.png`)
       expect(existsSync(goldenPath), `missing golden ${name}.png`).toBe(true)
-      const { ratio, drawn } = drawnPixelDifference(
+      const { difference, drawn } = pictureDifference(
         PNG.sync.read(frames[index]!),
         PNG.sync.read(readFileSync(goldenPath)),
       )
       expect(drawn, "the scene drew nothing").toBeGreaterThan(100)
-      expect(ratio).toBeLessThan(0.1)
+      expect(difference).toBeLessThan(0.25)
     },
   )
 })

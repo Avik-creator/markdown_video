@@ -19,7 +19,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -60,6 +60,21 @@ jobs:
       - name: Run CLI unit tests
         run: pnpm --filter markdown-video test
         timeout-minutes: 5
+
+      - name: Install Chromium
+        run: pnpm --filter markdown-video exec playwright-core install --with-deps chromium
+        timeout-minutes: 10
+
+      - name: Ensure native ffmpeg/ffprobe
+        run: bash action/scripts/ensure-ffmpeg.sh
+        timeout-minutes: 10
+
+      # Includes 1440p and 4K renders, which regular CI skips.
+      - name: Run rendering tests
+        run: pnpm --filter markdown-video test:integration
+        timeout-minutes: 25
+        env:
+          MV_RELEASE_TESTS: "1"
 
       - name: Stage publish artifact
         run: pnpm --filter markdown-video publish:prepare
