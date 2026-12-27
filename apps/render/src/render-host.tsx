@@ -11,6 +11,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import type { RenderPageConfig } from "./render-config";
+import { createSceneImageTracker, type ImageLoadFailure } from "./scene-images";
 
 export const MAX_RENDER_MARKDOWN_BYTES = 2 * 1024 * 1024;
 
@@ -67,6 +68,7 @@ const hostReady = new Promise<RenderHostApi>((resolve) => {
   resolveHostReady = resolve;
 });
 let activeParsed: ParseResult | null = null;
+let sceneImages = createSceneImageTracker();
 let operationQueue: Promise<void> = Promise.resolve();
 
 function registerHost(api: RenderHostApi) {
@@ -105,11 +107,12 @@ function nextAnimationFrame() {
 }
 
 /**
- * Wait for the capture-relevant settling point after a commit: pending font
- * loads complete, then one animation frame gives React passive effects (notably
+ * Wait for the capture-relevant settling point after a commit: scene images are
+ * decoded and pending font loads complete, then one animation frame gives React passive effects (notably
  * the transition controls.set writes) a chance to flush before paint/capture.
  */
 async function waitForCommittedFrame() {
+  await sceneImages.settle(document.images);
   await document.fonts.ready;
   await nextAnimationFrame();
 }
@@ -160,6 +163,7 @@ async function loadMarkdown(api: RenderHostApi, markdown: string): Promise<numbe
   const parsed = parseMarkdownFull(markdown);
   const { totalDuration } = getTimelineSegments(parsed.scenes);
 
+  sceneImages = createSceneImageTracker();
   commitRenderState(api, { parsed, time: 0 });
   activeParsed = parsed;
   markdownVideoRenderBridge.totalDuration = totalDuration;
@@ -187,6 +191,8 @@ async function seekToTime(api: RenderHostApi, time: number): Promise<void> {
 export interface MarkdownVideoRenderBridge {
   load: (markdown: string) => Promise<number>;
   seek: (time: number) => Promise<void>;
+  /** Images of the loaded document that could not be shown in any seek so far. */
+  imageFailures: () => ImageLoadFailure[];
   totalDuration: number;
 }
 
@@ -203,6 +209,7 @@ export const markdownVideoRenderBridge: MarkdownVideoRenderBridge = {
   seek(time) {
     return enqueueRenderOperation((api) => seekToTime(api, time));
   },
+  imageFailures: () => sceneImages.failures(),
 };
 
 export function RenderHost({ config }: { config: RenderPageConfig }) {

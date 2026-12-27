@@ -14,6 +14,7 @@ import { diffDocuments } from "./diff.js"
 import { formatDiffReport } from "./diff-format.js"
 import { formatDoctorReport, runDoctorChecks } from "./doctor.js"
 import { UsageError } from "./errors.js"
+import { formatImageWarnings, type ImageLoadFailure } from "./image-warnings.js"
 import { resolveInputPath } from "./paths.js"
 import { writePreviewFrames } from "./preview-output.js"
 import { renderFrames, renderVideo, type RenderProgress } from "./render.js"
@@ -220,6 +221,16 @@ function createProgressWriter() {
   }
 }
 
+function writeImageWarnings(
+  imageFailures: ImageLoadFailure[],
+  denyRemoteNetwork: boolean,
+) {
+  const warnings = formatImageWarnings(imageFailures, {
+    allowRemoteNetwork: !denyRemoteNetwork,
+  })
+  if (warnings) process.stderr.write(warnings)
+}
+
 function finishProgressLine() {
   if (process.stderr.isTTY) process.stderr.write("\n")
 }
@@ -306,6 +317,8 @@ async function runPreviewCommand(argv: string[]) {
       signal: cancellation.signal,
     })
 
+    writeImageWarnings(result.imageFailures, args.denyRemoteNetwork)
+
     if (args.json) {
       process.stdout.write(`${JSON.stringify({
         duration: result.totalDuration,
@@ -375,6 +388,8 @@ async function runDiffCommand(argv: string[]) {
       allowOutsideCwd: args.allowOutsideCwd,
       signal: cancellation.signal,
     })
+
+    writeImageWarnings(result.imageFailures, args.denyRemoteNetwork)
 
     if (args.json) {
       process.stdout.write(`${JSON.stringify(result.report)}\n`)
@@ -477,6 +492,7 @@ export async function main(argv = process.argv.slice(2)) {
       onProgress,
     })
     finishProgressLine()
+    writeImageWarnings(result.imageFailures, args.denyRemoteNetwork)
     process.stderr.write(
       `Rendered ${result.width}x${result.height} ${result.format} (${result.totalFrames} frames at ${result.fps}fps) in ${result.elapsedSeconds.toFixed(1)}s -> ${result.outputPath}\n`,
     )

@@ -355,6 +355,12 @@ used by the render worker: `data:` and `blob:` images still work, but remote
 URLs render as blocked/broken images instead of giving the document network
 egress.
 
+Each frame waits for its images to load and decode, for up to 15 seconds per
+image. An image that fails or times out is left out of the frames, and
+`render`, `preview` and `diff` print a warning naming it on stderr. The exit
+code does not change. The programmatic API returns the same list as
+`imageFailures`.
+
 Markdown-relative image paths are not currently resolved to files beside the
 input markdown: the render page is a host application, so `./image.png` is
 interpreted as a host-relative URL rather than a document-relative filesystem

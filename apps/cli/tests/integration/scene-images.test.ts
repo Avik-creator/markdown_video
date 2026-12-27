@@ -1,0 +1,100 @@
+import { createServer, type Server } from "node:http"
+import type { AddressInfo } from "node:net"
+
+import { PNG } from "pngjs"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+
+import { main } from "../../src/cli-main.js"
+import { renderFrames } from "../../src/render.js"
+
+const integration = describe.skipIf(process.env.MV_SKIP_INTEGRATION === "1")
+
+const RED_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#ff0000"/></svg>'
+
+function centerPixel(png: Buffer) {
+  const image = PNG.sync.read(png)
+  const offset = (image.width * Math.floor(image.height / 2) + Math.floor(image.width / 2)) * 4
+  return [...image.data.subarray(offset, offset + 3)]
+}
+
+function imageScene(src: string) {
+  return `!scene\n!duration 2\n!background #000000\n!image src:${src} fit:cover\n`
+}
+
+integration("scene images", () => {
+  let server: Server
+  let origin: string
+
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      if (request.url?.startsWith("/missing")) {
+        response.writeHead(404).end()
+        return
+      }
+      setTimeout(() => {
+        response.writeHead(200, { "content-type": "image/svg+xml" }).end(RED_SVG)
+      }, request.url?.startsWith("/slow") ? 1_500 : 0)
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  })
+
+  afterAll(async () => {
+    await new Promise((resolve) => server.close(resolve))
+  })
+
+  it("captures a slow image, in the first scene and in a later one", async () => {
+    const result = await renderFrames({
+      markdown: `${imageScene(`${origin}/slow-a.svg`)}\n---\n\n${imageScene(`${origin}/slow-b.svg`)}`,
+      times: [1, 3],
+      resolution: "480p",
+    })
+
+    expect(result.frames.map((frame) => centerPixel(frame.png))).toEqual([
+      [255, 0, 0],
+      [255, 0, 0],
+    ])
+    expect(result.imageFailures).toEqual([])
+  }, 60_000)
+
+  it("reports a missing image instead of silently rendering a blank scene", async () => {
+    const src = `${origin}/missing.svg`
+    const result = await renderFrames({
+      markdown: imageScene(src),
+      times: [0.5, 1],
+      resolution: "480p",
+    })
+
+    expect(result.imageFailures).toEqual([{ src, reason: "failed" }])
+  }, 60_000)
+
+  it("warns on stderr and says when the network policy blocked the image", async () => {
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true)
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true)
+    let code: number
+    let errorOutput: string
+    try {
+      code = await main([
+        "preview",
+        "--markdown",
+        imageScene(`${origin}/fast.svg`),
+        "--times",
+        "1",
+        "--resolution",
+        "480p",
+        "--json",
+        "--deny-remote-network",
+      ])
+      errorOutput = stderr.mock.calls.map((call) => String(call[0])).join("")
+    } finally {
+      stdout.mockRestore()
+      stderr.mockRestore()
+    }
+
+    expect(code).toBe(0)
+    expect(errorOutput).toBe(
+      `Warning: image could not be loaded: ${origin}/fast.svg (blocked by --deny-remote-network)\n`,
+    )
+  }, 60_000)
+})

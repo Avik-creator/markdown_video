@@ -20,6 +20,7 @@ import { assertFfmpegReady } from "./ffmpeg-check.js"
 import { buildFfmpegArgs, startFfmpeg, type FFmpegProcess } from "./ffmpeg.js"
 import { prepareMusicInput } from "./music.js"
 import { resolveOutputPath } from "./paths.js"
+import type { ImageLoadFailure } from "./image-warnings.js"
 import { serveRenderPage, type RenderPageServer } from "./static-server.js"
 import {
   resolveRenderSettings,
@@ -84,6 +85,8 @@ export interface RenderVideoResult {
   captionPaths?: { srtPath: string; vttPath: string } | undefined
   hasAudio?: boolean | undefined
   captionsBurnedIn?: boolean | undefined
+  /** Images that did not load and are therefore missing from the frames. */
+  imageFailures: ImageLoadFailure[]
 }
 
 export type RenderVideoBufferOptions = Omit<
@@ -104,6 +107,8 @@ export interface RenderVideoBufferResult {
   totalDuration: number
   elapsedSeconds: number
   sizeBytes: number
+  /** Images that did not load and are therefore missing from the frames. */
+  imageFailures: ImageLoadFailure[]
 }
 
 export interface RenderFramesOptions {
@@ -130,6 +135,8 @@ export interface RenderFramesResult {
   height: number
   totalDuration: number
   elapsedSeconds: number
+  /** Images that did not load and are therefore missing from the frames. */
+  imageFailures: ImageLoadFailure[]
 }
 
 function progress(
@@ -166,6 +173,7 @@ function parseDocument(markdown: string) {
 interface BrowserRenderHost {
   load(markdown: string): Promise<number>
   seek(t: number): Promise<void>
+  imageFailures(): ImageLoadFailure[]
   totalDuration: number
 }
 
@@ -325,6 +333,9 @@ async function openCaptureSession({
   }
 }
 
+function readImageFailures(page: Page) {
+  return page.evaluate(() => window.__mv!.imageFailures())
+}
 
 function validateRenderInput({
   markdown,
@@ -489,6 +500,8 @@ export async function renderVideo(
       })
     }
 
+    const imageFailures = await readImageFailures(session.page)
+
     progress(options, {
       phase: "encoding",
       frame: totalFrames,
@@ -523,6 +536,7 @@ export async function renderVideo(
       captionPaths: hasCaptions ? sidecarPaths : undefined,
       hasAudio: preparedMusic !== undefined,
       captionsBurnedIn: shouldBurnCaptions,
+      imageFailures,
     }
   } catch (error) {
     ffmpeg?.abort()
@@ -583,6 +597,7 @@ export async function renderVideoToBuffer(
       totalDuration: result.totalDuration,
       elapsedSeconds: result.elapsedSeconds,
       sizeBytes: outputStats.size,
+      imageFailures: result.imageFailures,
     }
   } finally {
     await rm(tempDir, { recursive: true, force: true })
@@ -704,6 +719,7 @@ export async function renderExactFrames(
       width: plan.width,
       height: plan.height,
       totalDuration,
+      imageFailures: await readImageFailures(session.page),
       elapsedSeconds: (performance.now() - started) / 1000,
     }
   } finally {

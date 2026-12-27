@@ -33,6 +33,7 @@ import {
   writeDiffComparisonImage,
 } from "./diff-output.js"
 import { RenderError, throwIfAborted, UsageError } from "./errors.js"
+import type { ImageLoadFailure } from "./image-warnings.js"
 import { MAX_MARKDOWN_BYTES, renderExactFrames } from "./render.js"
 import { resolveRenderSettings } from "./settings.js"
 
@@ -65,6 +66,8 @@ export interface DiffDocumentsResult {
   /** 0 when verdict is pass, 3 when unexpected visual changes were found. */
   exitCode: 0 | typeof DIFF_UNEXPECTED_CHANGES_EXIT_CODE
   comparisonImagePaths: string[]
+  /** Images missing from the compared frames of either document, by source. */
+  imageFailures: ImageLoadFailure[]
 }
 
 function validatePercentThreshold(value: number, optionName: string) {
@@ -400,5 +403,13 @@ export async function diffDocuments(
     report,
     exitCode: unexpectedScenes === 0 ? 0 : DIFF_UNEXPECTED_CHANGES_EXIT_CODE,
     comparisonImagePaths,
+    imageFailures: [
+      ...new Map(
+        [
+          ...(oldCapture?.imageFailures ?? []),
+          ...(newCapture?.imageFailures ?? []),
+        ].map((failure) => [failure.src, failure]),
+      ).values(),
+    ],
   }
 }
