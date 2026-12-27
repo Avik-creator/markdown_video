@@ -217,6 +217,9 @@ export type {
   ShareMarkdownDecodeResult,
 } from "./share-link.js";
 
+// Media referenced by a parsed document.
+export { collectImageSources } from "./image-sources.js";
+
 // Logical scene-composition geometry.
 export {
   SCENE_ASPECT_RATIO_DIMENSIONS,

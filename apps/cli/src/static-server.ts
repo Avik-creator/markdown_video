@@ -5,6 +5,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { RenderError } from "./errors.js"
+import { LOCAL_IMAGE_TYPES } from "./local-images.js"
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -12,10 +13,7 @@ const MIME_TYPES: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".woff2": "font/woff2",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".svg": "image/svg+xml",
+  ...LOCAL_IMAGE_TYPES,
   ".ico": "image/x-icon",
   ".map": "application/json; charset=utf-8",
 }
@@ -98,9 +96,12 @@ function sendFile(
 /**
  * Serve only the immutable production assets from disk on an ephemeral
  * loopback port. This avoids filesystem URL/CORS differences while making the
- * origin deterministic and unreachable from other machines.
+ * origin deterministic and unreachable from other machines. `media` adds
+ * individual files, keyed by URL path; nothing else on disk is reachable.
  */
-export async function serveRenderPage(): Promise<RenderPageServer> {
+export async function serveRenderPage({
+  media = new Map(),
+}: { media?: ReadonlyMap<string, string> } = {}): Promise<RenderPageServer> {
   const rootDir = await resolveRenderPageDist()
   const server = createServer((request, response) => {
     const host = request.headers.host ?? "127.0.0.1"
@@ -109,6 +110,11 @@ export async function serveRenderPage(): Promise<RenderPageServer> {
       url = new URL(request.url ?? "/", `http://${host}`)
     } catch {
       response.writeHead(400).end("Bad request")
+      return
+    }
+    const mediaFile = media.get(url.pathname)
+    if (mediaFile) {
+      sendFile(path.dirname(mediaFile), encodeURIComponent(path.basename(mediaFile)), response)
       return
     }
     const pathname = url.pathname === "/" ? "/index.html" : url.pathname

@@ -73,6 +73,7 @@ Render options:
       --aspect-ratio <ratio> project aspect ratio: 16:9 (default), 9:16, 1:1, 4:3
       --locale <code>        localization override used by the scene renderer
       --fps <number>         output frames per second, normalized to 1-60 (default 30)
+      --concurrency <n>      browser pages capturing at once, 1-8 (default: by CPU and memory)
       --overwrite            replace an existing output file
       --allow-outside-cwd    permit output outside the working directory
       --deny-remote-network  block all non-loopback browser network requests
@@ -357,7 +358,7 @@ async function runPreviewCommand(argv: string[]) {
   }
 
   const cwd = process.cwd()
-  const { markdown, sourceName } = await readMarkdownInput({
+  const { markdown, markdownBaseDir, sourceName } = await readMarkdownInput({
     inputPath: args.inputPath,
     inlineMarkdown: args.markdown,
     cwd,
@@ -369,6 +370,9 @@ async function runPreviewCommand(argv: string[]) {
     const result = await renderFrames({
       markdown,
       times: args.times,
+      cwd,
+      markdownBaseDir,
+      allowLocalImages: true,
       resolution: args.resolution,
       aspectRatio: args.aspectRatio,
       locale: args.locale ?? null,
@@ -467,6 +471,9 @@ async function runDiffCommand(argv: string[]) {
       newMarkdown,
       oldPath: args.oldInputPath,
       newPath: args.newInputPath,
+      oldBaseDir: path.dirname(resolvedOldInputPath),
+      newBaseDir: path.dirname(resolvedNewInputPath),
+      allowLocalImages: true,
       cwd,
       resolution: args.resolution,
       aspectRatio: args.aspectRatio,
@@ -579,10 +586,12 @@ export async function main(argv = process.argv.slice(2)) {
       aspectRatio: args.aspectRatio,
       locale: args.locale ?? null,
       fps: args.fps,
+      concurrency: args.concurrency,
       overwrite: args.overwrite,
       allowOutsideCwd: args.allowOutsideCwd,
       allowRemoteNetwork: !args.denyRemoteNetwork,
       markdownBaseDir,
+      allowLocalImages: true,
       burnCaptions: args.burnCaptions,
       failOnImageError: args.strict,
       ffmpegPath: args.ffmpegPath,

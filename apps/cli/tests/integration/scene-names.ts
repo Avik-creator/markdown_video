@@ -1,0 +1,26 @@
+/** One name per scene of fixtures/all-scenes.md, in order. */
+export const ALL_SCENE_NAMES = [
+  "text",
+  "typewriter",
+  "code",
+  "terminal",
+  "image",
+  "chart-bar",
+  "chart-line",
+  "chart-pie",
+  "chart-donut",
+  "diff",
+  "mockup-text",
+  "mockup-image",
+  "emoji",
+  "qr",
+  "countdown-digital",
+  "countdown-circle",
+  "progress-bar",
+  "progress-circle",
+  "layout",
+  "particles",
+  "camera",
+  "callout",
+  "presenter"
+] as const

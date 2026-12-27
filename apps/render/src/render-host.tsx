@@ -69,6 +69,20 @@ const hostReady = new Promise<RenderHostApi>((resolve) => {
 });
 let activeParsed: ParseResult | null = null;
 let sceneImages = createSceneImageTracker();
+let imageUrls: Readonly<Record<string, string>> = {};
+let lastLook: string | null = null;
+
+function resolveImageSource(src: string) {
+  return Object.hasOwn(imageUrls, src) ? imageUrls[src] : src;
+}
+
+/** Failures name the source written in the document, not the URL serving it. */
+function documentImageFailures(): ImageLoadFailure[] {
+  const sources = new Map(Object.entries(imageUrls).map(([src, url]) => [url, src]));
+  return sceneImages
+    .failures()
+    .map((failure) => ({ ...failure, src: sources.get(failure.src) ?? failure.src }));
+}
 let operationQueue: Promise<void> = Promise.resolve();
 
 function registerHost(api: RenderHostApi) {
@@ -152,7 +166,11 @@ async function assertRequiredFontsLoaded() {
   }
 }
 
-async function loadMarkdown(api: RenderHostApi, markdown: string): Promise<number> {
+async function loadMarkdown(
+  api: RenderHostApi,
+  markdown: string,
+  options: LoadOptions
+): Promise<number> {
   if (typeof markdown !== "string") {
     throw new TypeError("window.__mv.load(markdown) requires a markdown string");
   }
@@ -164,6 +182,8 @@ async function loadMarkdown(api: RenderHostApi, markdown: string): Promise<numbe
   const { totalDuration } = getTimelineSegments(parsed.scenes);
 
   sceneImages = createSceneImageTracker();
+  imageUrls = options.imageUrls ?? {};
+  lastLook = null;
   commitRenderState(api, { parsed, time: 0 });
   activeParsed = parsed;
   markdownVideoRenderBridge.totalDuration = totalDuration;
@@ -176,7 +196,7 @@ async function loadMarkdown(api: RenderHostApi, markdown: string): Promise<numbe
   return totalDuration;
 }
 
-async function seekToTime(api: RenderHostApi, time: number): Promise<void> {
+async function seekToTime(api: RenderHostApi, time: number): Promise<boolean> {
   if (!activeParsed) {
     throw new Error("window.__mv.load(markdown) must finish before seek(t)");
   }
@@ -186,11 +206,24 @@ async function seekToTime(api: RenderHostApi, time: number): Promise<void> {
 
   commitRenderState(api, { parsed: activeParsed, time });
   await waitForCommittedFrame();
+
+  // Scenes draw only with DOM and inline styles, both derived from the time,
+  // so equal markup means an equal picture and lets the driver skip a capture.
+  const look = document.body.innerHTML;
+  const changed = look !== lastLook;
+  lastLook = look;
+  return changed;
+}
+
+export interface LoadOptions {
+  /** URLs to load document image sources from, for hosts that serve local files. */
+  imageUrls?: Record<string, string>;
 }
 
 export interface MarkdownVideoRenderBridge {
-  load: (markdown: string) => Promise<number>;
-  seek: (time: number) => Promise<void>;
+  load: (markdown: string, options?: LoadOptions) => Promise<number>;
+  /** Show a time. Resolves to false when the page is identical to the last seek. */
+  seek: (time: number) => Promise<boolean>;
   /** Images of the loaded document that could not be shown in any seek so far. */
   imageFailures: () => ImageLoadFailure[];
   totalDuration: number;
@@ -203,13 +236,13 @@ export interface MarkdownVideoRenderBridge {
  */
 export const markdownVideoRenderBridge: MarkdownVideoRenderBridge = {
   totalDuration: 0,
-  load(markdown) {
-    return enqueueRenderOperation((api) => loadMarkdown(api, markdown));
+  load(markdown, options = {}) {
+    return enqueueRenderOperation((api) => loadMarkdown(api, markdown, options));
   },
   seek(time) {
     return enqueueRenderOperation((api) => seekToTime(api, time));
   },
-  imageFailures: () => sceneImages.failures(),
+  imageFailures: documentImageFailures,
 };
 
 export function RenderHost({ config }: { config: RenderPageConfig }) {
@@ -253,6 +286,7 @@ export function RenderHost({ config }: { config: RenderPageConfig }) {
       scene={currentScene}
       sceneTime={sceneTime}
       aspectRatio={config.aspectRatio}
+      resolveSrc={resolveImageSource}
       {...(captionCues.length > 0
         ? { captions: { cues: captionCues, time: state.time } }
         : {})}

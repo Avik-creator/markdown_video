@@ -52,6 +52,11 @@ export interface DiffDocumentsOptions {
   chromiumExecutablePath?: string | undefined
   /** See RenderVideoOptions.allowRemoteNetwork in render.ts. */
   allowRemoteNetwork?: boolean | undefined
+  /** Folders that relative image paths resolve against. Default to cwd. */
+  oldBaseDir?: string | undefined
+  newBaseDir?: string | undefined
+  /** See RenderVideoOptions.allowLocalImages in render.ts. */
+  allowLocalImages?: boolean | undefined
   samplesPerScene?: number | undefined
   unchangedThresholdPercent?: number | undefined
   modifiedOutlierPercent?: number | undefined
@@ -211,6 +216,9 @@ export async function diffDocuments(
     oldCapture = await renderExactFrames({
       markdown: options.oldMarkdown,
       times: samplePlan.oldTimes,
+      cwd: options.cwd,
+      markdownBaseDir: options.oldBaseDir,
+      allowLocalImages: options.allowLocalImages,
       resolution: settings.resolution,
       aspectRatio: settings.aspectRatio,
       locale: settings.locale,
@@ -222,6 +230,9 @@ export async function diffDocuments(
     newCapture = await renderExactFrames({
       markdown: options.newMarkdown,
       times: samplePlan.newTimes,
+      cwd: options.cwd,
+      markdownBaseDir: options.newBaseDir,
+      allowLocalImages: options.allowLocalImages,
       resolution: settings.resolution,
       aspectRatio: settings.aspectRatio,
       locale: settings.locale,

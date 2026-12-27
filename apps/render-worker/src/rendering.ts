@@ -109,6 +109,8 @@ export async function renderVideoJob(
     aspectRatio: options.aspectRatio,
     locale: options.locale,
     allowRemoteNetwork: false,
+    // The worker already limits parallel jobs; keep each one to a single page.
+    concurrency: 1,
     maxOutputBytes: MAX_RENDER_VIDEO_BYTES,
     signal,
   })

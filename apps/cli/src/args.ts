@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util"
 
+import { MAX_CAPTURE_CONCURRENCY } from "./capture.js"
 import { UsageError } from "./errors.js"
 
 export interface DoctorCliArgs {
@@ -32,6 +33,7 @@ export interface CliArgs {
   aspectRatio?: string | undefined
   locale?: string | undefined
   fps?: number | undefined
+  concurrency?: number | undefined
   overwrite: boolean
   allowOutsideCwd: boolean
   denyRemoteNetwork: boolean
@@ -99,6 +101,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
         "aspect-ratio": { type: "string" },
         locale: { type: "string" },
         fps: { type: "string" },
+        concurrency: { type: "string" },
         overwrite: { type: "boolean" },
         "allow-outside-cwd": { type: "boolean" },
         "deny-remote-network": { type: "boolean" },
@@ -138,6 +141,17 @@ export function parseCliArgs(argv: string[]): CliArgs {
     }
   }
 
+  const concurrencyText = stringValue(parsed.values.concurrency)
+  const concurrency = concurrencyText === undefined ? undefined : Number(concurrencyText)
+  if (
+    concurrency !== undefined &&
+    (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MAX_CAPTURE_CONCURRENCY)
+  ) {
+    throw new UsageError(
+      `Invalid --concurrency value "${concurrencyText}". Expected an integer from 1 through ${MAX_CAPTURE_CONCURRENCY}.`,
+    )
+  }
+
   return {
     command: "render",
     inputPath,
@@ -150,6 +164,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
     aspectRatio: stringValue(parsed.values["aspect-ratio"]),
     locale: stringValue(parsed.values.locale),
     fps,
+    concurrency,
     overwrite: parsed.values.overwrite === true,
     allowOutsideCwd: parsed.values["allow-outside-cwd"] === true,
     denyRemoteNetwork: parsed.values["deny-remote-network"] === true,

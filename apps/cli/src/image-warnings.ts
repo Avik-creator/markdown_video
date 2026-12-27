@@ -2,6 +2,8 @@ export interface ImageLoadFailure {
   /** The image source as rendered into the scene. */
   src: string
   reason: "failed" | "timeout"
+  /** Why, when more is known than that loading failed. */
+  detail?: string | undefined
 }
 
 const MAX_SOURCE_LENGTH = 200
@@ -16,6 +18,7 @@ function describeReason(
   failure: ImageLoadFailure,
   allowRemoteNetwork: boolean,
 ) {
+  if (failure.detail) return ` (${failure.detail})`
   if (failure.reason === "timeout") return " (timed out)"
   if (!allowRemoteNetwork && /^(https?:)?\/\//i.test(failure.src)) {
     return " (blocked by --deny-remote-network)"
@@ -24,7 +27,8 @@ function describeReason(
 }
 
 export function imageFailureMessage(failure: ImageLoadFailure) {
-  return `Image could not be loaded: ${describeSource(failure.src)}`
+  const detail = failure.detail ? ` (${failure.detail})` : ""
+  return `Image could not be loaded: ${describeSource(failure.src)}${detail}`
 }
 
 /** One stderr line per image that is missing from the rendered frames. */

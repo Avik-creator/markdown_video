@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -141,5 +141,55 @@ integration("scene images", () => {
     expect(errorOutput).toBe(
       `Warning: image could not be loaded: ${origin}/fast.svg (blocked by --deny-remote-network)\n`,
     )
+  }, 60_000)
+
+  it("loads images beside the script in render, preview and diff", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "mv-local-image-"))
+    const cwd = process.cwd()
+    const output: string[] = []
+    const errors: string[] = []
+    const stdout = vi.spyOn(process.stdout, "write").mockImplementation((text) => Boolean(output.push(String(text))))
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation((text) => Boolean(errors.push(String(text))))
+    try {
+      await mkdir(path.join(root, "docs"))
+      await writeFile(path.join(root, "docs", "shot.svg"), RED_SVG)
+      await writeFile(path.join(root, "docs", "video.md"), imageScene("./shot.svg"))
+      await writeFile(path.join(root, "docs", "outside.md"), imageScene("../../../etc/shot.svg"))
+      process.chdir(root)
+
+      const size = ["--resolution", "480p"]
+      expect(await main(["preview", "docs/video.md", "--times", "1", "--json", ...size])).toBe(0)
+      const preview = JSON.parse(output.join("")) as { frames: Array<{ pngBase64: string }> }
+      expect(centerPixel(Buffer.from(preview.frames[0]!.pngBase64, "base64"))).toEqual([255, 0, 0])
+
+      expect(await main(["render", "docs/video.md", "-o", "out.mp4", "--strict", ...size])).toBe(0)
+      expect((await readFile("out.mp4")).length).toBeGreaterThan(1_000)
+      expect(await main(["diff", "docs/video.md", "docs/video.md", ...size])).toBe(0)
+      expect(errors.join("")).not.toContain("Warning")
+
+      expect(await main(["preview", "docs/outside.md", "--times", "1", "--json", ...size])).toBe(0)
+      expect(errors.join("")).toContain("Warning: image could not be loaded: ../../../etc/shot.svg (")
+    } finally {
+      process.chdir(cwd)
+      stdout.mockRestore()
+      stderr.mockRestore()
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("does not read local files unless the caller allows it", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "mv-no-local-"))
+    try {
+      await writeFile(path.join(root, "shot.svg"), RED_SVG)
+      const result = await renderFrames({
+        markdown: imageScene("./shot.svg"),
+        times: [1],
+        resolution: "480p",
+        cwd: root,
+      })
+      expect(result.imageFailures).toEqual([{ src: "./shot.svg", reason: "failed" }])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   }, 60_000)
 })

@@ -130,6 +130,7 @@ markdown-video --markdown "<markdown>" --output <output.mp4>
 | `--aspect-ratio <ratio>` | Project aspect ratio: `16:9` (default), `9:16`, `1:1`, or `4:3`. Ignored by `reels`/`shorts`, which force 9:16. |
 | `--locale <code>` | Locale override such as `en`, `es`, or `pt-BR` for localized scene strings and captions. |
 | `--fps <number>` | Output frames per second. Rounded and clamped to 1-60; default 30. GIF output is additionally capped at 10fps. |
+| `--concurrency <n>` | Browser pages capturing at once, `1` to `8`. Default: up to 4, depending on CPU cores and memory. Does not change the output. |
 | `--overwrite` | Replace an existing output and caption sidecars. Without it, existing files are protected. |
 | `--allow-outside-cwd` | Permit output outside the current working directory. By default output must remain inside cwd. |
 | `--deny-remote-network` | Block non-loopback browser requests. Use for untrusted markdown; `data:`/`blob:` images still work. |
@@ -373,11 +374,12 @@ image. An image that fails or times out is left out of the frames, and
 code does not change unless `--strict` is passed. The programmatic API returns the same list as
 `imageFailures`.
 
-Markdown-relative image paths are not currently resolved to files beside the
-input markdown: the render page is a host application, so `./image.png` is
-interpreted as a host-relative URL rather than a document-relative filesystem
-path. Use HTTPS/data images, host-static URLs, or render through a host that
-explicitly provides document media resolution.
+Relative image paths such as `./screenshot.png` resolve against the markdown
+file's folder (or cwd for stdin/`--markdown`). The file must be a PNG, JPEG,
+GIF, WebP, AVIF or SVG inside that folder or the working directory; symlinks
+that lead elsewhere are refused. `--deny-remote-network` does not affect local
+images. In the programmatic API they are off until you pass
+`allowLocalImages: true`, so a service does not expose its files by accident.
 
 ## Music
 
