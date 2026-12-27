@@ -1,6 +1,6 @@
 {
   "name": "markdown-video",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Render markdown video documents to MP4 or GIF with Chromium and ffmpeg",
   "license": "MIT",
   "author": "Avik Mukherjee (https://github.com/Avik-creator)",
