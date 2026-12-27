@@ -217,6 +217,9 @@ async function seekToTime(api: RenderHostApi, time: number): Promise<boolean> {
   const look = document.body.innerHTML;
   const changed = look !== lastLook;
   lastLook = look;
+  // The styles are set, but a capture shows what was painted last, which on a
+  // fast page can still be the frame before.
+  if (changed) await nextAnimationFrame();
   return changed;
 }
 

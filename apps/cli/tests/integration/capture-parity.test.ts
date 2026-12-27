@@ -58,7 +58,7 @@ integration("fast capture", () => {
     return page
   }
 
-  it.each([0.25, 1.5])("matches a plain screenshot of every frame of every scene type at %fx", async (scale) => {
+  it.each([2 / 3, 1.5])("matches a plain screenshot of every frame of every scene type at %fx", async (scale) => {
     const totalFrames = parseMarkdownFull(markdown).scenes.length * FPS
     const frameTime = (frame: number) => frame / FPS
     const quality = 95

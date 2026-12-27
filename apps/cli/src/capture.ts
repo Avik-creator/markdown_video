@@ -155,7 +155,9 @@ export async function captureFrames({
  * Capture through the DevTools protocol. Playwright's element screenshot takes
  * the same picture, but repeats layout, scrolling and stability checks that a
  * page showing one fixed frame does not need, at about twice the time.
- * `scale` must repeat the context's deviceScaleFactor: the protocol ignores it.
+ * `scale` must repeat the context's deviceScaleFactor, which belongs to
+ * Playwright's own protocol session. Scaling the clip instead would round colors
+ * and edges differently on Linux.
  */
 export async function createPageCapture(
   page: Page,
@@ -163,13 +165,20 @@ export async function createPageCapture(
 ) {
   const box = await page.locator(selector).boundingBox()
   if (!box) throw new RenderError("The render page has nothing to capture.")
+  const viewport = page.viewportSize()
+  if (!viewport) throw new RenderError("The render page has no fixed size.")
   const session: CDPSession = await page.context().newCDPSession(page)
+  await session.send("Emulation.setDeviceMetricsOverride", {
+    ...viewport,
+    deviceScaleFactor: scale,
+    mobile: false,
+  })
 
   return async () => {
     const { data } = await session.send("Page.captureScreenshot", {
       format: "jpeg",
       quality,
-      clip: { x: box.x, y: box.y, width: box.width, height: box.height, scale },
+      clip: { x: box.x, y: box.y, width: box.width, height: box.height, scale: 1 },
     })
     const jpeg = Buffer.from(data, "base64")
     if (jpeg.length < 4 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) {
