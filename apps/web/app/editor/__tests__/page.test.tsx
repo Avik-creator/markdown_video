@@ -68,7 +68,7 @@ describe("editor page share-project resolution", () => {
     const element = await renderEditor({});
 
     expect(element.type).toBe(videoEditorComponent);
-    expect(element.props).toEqual({ isEmbed: false });
+    expect(element.props).toEqual({});
     expect(getRequestHeaders).not.toHaveBeenCalled();
     expect(enforceProjectReadRateLimit).not.toHaveBeenCalled();
     expect(kvGet).not.toHaveBeenCalled();
@@ -87,7 +87,6 @@ describe("editor page share-project resolution", () => {
     expect(element.type).toBe(shareProjectGateComponent);
     expect(element.props).toEqual({
       initialMarkdown: "!scene\n!text\nStored project",
-      isEmbed: false,
     });
   });
 
@@ -99,7 +98,6 @@ describe("editor page share-project resolution", () => {
     expect(element.type).toBe(shareProjectGateComponent);
     expect(element.props).toEqual({
       initialMarkdown: "42",
-      isEmbed: false,
     });
   });
 
@@ -113,7 +111,6 @@ describe("editor page share-project resolution", () => {
     expect(element.type).toBe(shareProjectGateComponent);
     expect(element.props).toEqual({
       initialMarkdown: "42",
-      isEmbed: false,
     });
   });
 
@@ -123,14 +120,14 @@ describe("editor page share-project resolution", () => {
     const element = await renderEditor({ project: "abcDEF123-_" });
 
     expect(element.type).toBe(shareLinkErrorComponent);
-    expect(element.props).toEqual({ kind: "project-not-found", isEmbed: false });
+    expect(element.props).toEqual({ kind: "project-not-found" });
   });
 
   it("does not spend project-lookup rate limit on malformed project IDs", async () => {
     const element = await renderEditor({ project: "invalid" });
 
     expect(element.type).toBe(shareLinkErrorComponent);
-    expect(element.props).toEqual({ kind: "project-not-found", isEmbed: false });
+    expect(element.props).toEqual({ kind: "project-not-found" });
     expect(getRequestHeaders).not.toHaveBeenCalled();
     expect(enforceProjectReadRateLimit).not.toHaveBeenCalled();
     expect(kvGet).not.toHaveBeenCalled();
@@ -156,7 +153,7 @@ describe("editor page share-project resolution", () => {
     const element = await renderEditor({ project: "abcDEF123-_" });
 
     expect(element.type).toBe(shareLinkErrorComponent);
-    expect(element.props).toEqual({ kind: "rate-limited", isEmbed: false });
+    expect(element.props).toEqual({ kind: "rate-limited" });
     expect(kvGet).not.toHaveBeenCalled();
   });
 
@@ -171,7 +168,17 @@ describe("editor page share-project resolution", () => {
     const element = await renderEditor({ project: "abcDEF123-_" });
 
     expect(element.type).toBe(shareLinkErrorComponent);
-    expect(element.props).toEqual({ kind: "project-unavailable", isEmbed: false });
+    expect(element.props).toEqual({ kind: "project-unavailable" });
+    expect(kvGet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ project: "abcDEF123-_", embed: "true" }, "/embed/abcDEF123-_"],
+    [{ md: "a+b/c=", embed: "true" }, "/embed?md=a%2Bb%2Fc%3D"],
+  ])("sends older embeds to the player page", async (params, target) => {
+    await expect(renderEditor(params)).rejects.toMatchObject({
+      digest: expect.stringContaining(target),
+    });
     expect(kvGet).not.toHaveBeenCalled();
   });
 });
