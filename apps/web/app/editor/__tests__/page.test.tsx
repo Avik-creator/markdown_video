@@ -27,6 +27,8 @@ vi.mock("@/lib/rate-limit", () => ({
 }));
 
 vi.mock("@/lib/kv", () => ({
+  getKvBackend: () => "redis",
+  getPostgresExecutor: vi.fn(),
   kvExtend,
   kvGet,
 }));

@@ -8,6 +8,7 @@ import {
 } from "@/lib/rate-limit";
 import { KV_CONFIGURATION_MESSAGE, isKvConfigured } from "@/lib/kv";
 import { openProject, saveProject } from "@/lib/projects";
+import { readRequestBodyWithLimit } from "@/lib/request-body";
 
 const MAX_PROJECT_BODY_BYTES = 1024 * 1024; // 1 MiB
 const RETRY_AFTER_SECONDS = "30";
@@ -58,54 +59,6 @@ async function preExecutionErrorResponse(
   return enforceRateLimit(request);
 }
 
-type RequestBodyResult =
-  | { status: "ok"; body: string }
-  | { status: "too-large" }
-  | { status: "unreadable" };
-
-async function readRequestBodyWithLimit(request: NextRequest): Promise<RequestBodyResult> {
-  if (!request.body) {
-    return { status: "ok", body: "" };
-  }
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let byteLength = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      byteLength += value.byteLength;
-      if (byteLength > MAX_PROJECT_BODY_BYTES) {
-        try {
-          await reader.cancel("Request body too large");
-        } catch {
-          // The stream may already have errored; the body is still rejected.
-        }
-        return { status: "too-large" };
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return { status: "unreadable" };
-  } finally {
-    reader.releaseLock();
-  }
-
-  const bytes = new Uint8Array(byteLength);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  return { status: "ok", body: new TextDecoder().decode(bytes) };
-}
-
 export async function POST(request: NextRequest) {
   // Writes use the dedicated per-hour write policy, enforced before any body
   // reading or storage so rejected requests cost no bandwidth or Redis space.
@@ -125,7 +78,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const bodyResult = await readRequestBodyWithLimit(request);
+  const bodyResult = await readRequestBodyWithLimit(request, MAX_PROJECT_BODY_BYTES);
   if (bodyResult.status === "too-large") {
     return requestTooLargeResponse();
   }

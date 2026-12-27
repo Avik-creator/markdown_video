@@ -55,6 +55,22 @@ export const PROJECTS_WRITE_RATE_LIMIT: RateLimitPolicy = {
   failureMode: "fail-closed",
 };
 
+/** Signing in, and listing the projects of an account. */
+export const ACCOUNT_READ_RATE_LIMIT: RateLimitPolicy = {
+  prefix: "markdown-video:account:read",
+  limit: 60,
+  window: "1 m",
+  failureMode: "fail-closed",
+};
+
+/** Keeping and deleting projects. The number kept is also limited per account. */
+export const ACCOUNT_WRITE_RATE_LIMIT: RateLimitPolicy = {
+  prefix: "markdown-video:account:write",
+  limit: 60,
+  window: "1 h",
+  failureMode: "fail-closed",
+};
+
 /**
  * MCP tools are read-only documentation/validation/parser operations and do not
  * otherwise require the storage backend. The documented behavior for this
@@ -411,6 +427,14 @@ export function enforceProjectReadRateLimit(request: RateLimitRequestLike) {
  */
 export function enforceProjectWriteRateLimit(request: RateLimitRequestLike) {
   return enforceRateLimit(request, PROJECTS_WRITE_RATE_LIMIT);
+}
+
+export function enforceAccountReadRateLimit(request: RateLimitRequestLike) {
+  return enforceRateLimit(request, ACCOUNT_READ_RATE_LIMIT);
+}
+
+export function enforceAccountWriteRateLimit(request: RateLimitRequestLike) {
+  return enforceRateLimit(request, ACCOUNT_WRITE_RATE_LIMIT);
 }
 
 export function enforceMcpRateLimit(request: RateLimitRequestLike) {
