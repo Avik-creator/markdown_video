@@ -152,6 +152,17 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/scripts/ensure-chromium.sh" "${{ steps.source.outputs.renderer-root }}"
 
+    - name: Identify runner image
+      id: image
+      shell: bash
+      run: echo "version=$(. /etc/os-release 2>/dev/null && echo "$VERSION_ID" || echo unknown)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache ffmpeg packages
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/markdown-video-ffmpeg
+        key: markdown-video-ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}
+
     - name: Ensure ffmpeg and ffprobe
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/scripts/ensure-ffmpeg.sh"
