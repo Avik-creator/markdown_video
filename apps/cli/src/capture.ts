@@ -98,6 +98,7 @@ export async function captureFrames({
       const image = finished.get(written)
       if (!image || failure) return
       finished.delete(written)
+      throwIfAborted(signal)
       await writeFrame(image, written)
       written += 1
       notify()

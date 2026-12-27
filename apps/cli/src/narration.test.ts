@@ -1,11 +1,11 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
 import { parseMarkdown } from "@markdown-video/core"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { parseCliArgs } from "./args.js"
 import { prepareNarration } from "./narration.js"
@@ -106,6 +106,42 @@ describe("prepareNarration", () => {
     })
     setTimeout(() => abort.abort(), 50)
     await expect(pending).rejects.toThrow(/cancelled/)
+  })
+
+  it("stops everything a stuck command started", async () => {
+    const started = performance.now()
+    await expect(
+      prepareNarration({
+        scenes: script('"Hello"'),
+        options: { command: "sleep 8; true" },
+        ffmpegPath: FAKE_FFMPEG,
+        cacheDir,
+        commandTimeoutMs: 100,
+      }),
+    ).rejects.toThrow(/took too long/)
+    expect(performance.now() - started).toBeLessThan(4_000)
+  })
+
+  it("keeps a clip that another render finished first", async () => {
+    const base = { scenes: script('"Hello"'), ffmpegPath: FAKE_FFMPEG }
+    const options = { command: 'cat "$MV_TEST_CLIP" > "$MV_VOICE_OUTPUT"; [ -z "$MV_TEST_WAIT" ] || sleep 0.5' }
+    const clip = path.join(cacheDir, "..", `${path.basename(cacheDir)}-clip`)
+    try {
+      await writeFile(clip, "slow render")
+      vi.stubEnv("MV_TEST_CLIP", clip)
+      vi.stubEnv("MV_TEST_WAIT", "1")
+      const slow = prepareNarration({ ...base, options, cacheDir })
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      await writeFile(clip, "fast")
+      vi.stubEnv("MV_TEST_WAIT", "")
+      const [fast] = await prepareNarration({ ...base, options, cacheDir: path.relative(process.cwd(), cacheDir) })
+      expect(path.isAbsolute(fast!.pcmPath)).toBe(true)
+      expect(await slow).toEqual([fast])
+      expect(await readFile(fast!.pcmPath, "utf8")).toBe("fast")
+    } finally {
+      vi.unstubAllEnvs()
+      await rm(clip, { force: true })
+    }
   })
 })
 

@@ -25,7 +25,7 @@ Transform your Markdown into animated videos with a custom syntax that brings yo
 - **Keyboard Shortcuts**: Boost productivity with keyboard shortcuts for common editor actions
 - **Find & Replace**: Quickly edit content across your markdown
 - **Theme Support**: Light and dark theme with customizable color schemes
-- **Voiceover**: Add `!voice "..."` to a scene and the CLI speaks it, times the scene to it, lowers the music and captions it
+- **Voiceover**: Add `!voice "..."` to a scene and the CLI speaks it (with `--voice-provider` or `--voice-command`), times the scene to it, lowers the music and captions it. See [Voiceover](apps/cli/README.md#voiceover)
 - **Sharing and embeds**: Generate links that open a project in the editor, or embed a lightweight player (`/embed`). Small projects live entirely in the link; larger ones need a storage backend (Postgres or Redis) and are kept until nobody has opened them for 90 days
 
 > **Platform note:** The editor is designed primarily for modern desktop browsers. Mobile editing is not optimized yet, and browser-based export can be resource-intensive for longer videos.

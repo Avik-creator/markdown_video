@@ -8,6 +8,16 @@ const LINE_WIDTH = 480;
 const LINE_HEIGHT = 200;
 const LINE_MARGIN = { top: 28, right: 32, bottom: 32, left: 32 };
 const LINE_DRAW_SECONDS = 0.8;
+const LABEL_CHAR_WIDTH = 7;
+
+/** True when every label has room below its point; otherwise the legend names them. */
+function lineLabelsFit(data: ChartDataItem[]) {
+  const plotWidth = LINE_WIDTH - LINE_MARGIN.left - LINE_MARGIN.right;
+  const spacing = data.length > 1 ? plotWidth / (data.length - 1) : LINE_WIDTH;
+  const edgeRoom = data.length > 1 ? LINE_MARGIN.left * 2 : LINE_WIDTH;
+  const room = Math.min(spacing, edgeRoom);
+  return data.every((item) => item.label.length * LABEL_CHAR_WIDTH <= room);
+}
 
 function LineChart({
   data,
@@ -62,7 +72,7 @@ function LineChart({
           </text>
         </g>
       ))}
-      {points.map(({ item, x }, index) => (
+      {lineLabelsFit(data) && points.map(({ item, x }, index) => (
         <text
           key={index}
           x={x}
@@ -176,7 +186,11 @@ export function ChartScene({
         )}
 
         {chart.type === "line" && (
-          <LineChart data={chart.data} color={colors[0]} sceneTime={sceneTime} />
+          <LineChart
+            data={chart.data}
+            color={colors[0]}
+            sceneTime={chart.animate === false ? undefined : sceneTime}
+          />
         )}
 
         {(chart.type === "pie" || chart.type === "donut") && (
@@ -250,8 +264,8 @@ export function ChartScene({
           </div>
         )}
 
-        {/* Legend; line charts label their points instead */}
-        {chart.type !== "line" && <div className="flex flex-wrap justify-center gap-4 mt-6">
+        {/* Legend; line charts label their points instead when there is room */}
+        {(chart.type !== "line" || !lineLabelsFit(chart.data)) && <div className="flex flex-wrap justify-center gap-4 mt-6">
           {chart.data.map((item, index) => (
             <div key={index} className="flex items-center gap-2">
               <div

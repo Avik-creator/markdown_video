@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises"
+import { link, mkdir, rename, rm, stat, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import path from "node:path"
 
@@ -70,7 +70,7 @@ function openAiSpeaker(env: NodeJS.ProcessEnv): Speaker {
   }
 }
 
-function commandSpeaker(command: string): Speaker {
+function commandSpeaker(command: string, timeoutMs?: number): Speaker {
   return {
     cacheIdentity: `command\n${command}`,
     speak: (text, voice, outputPath, signal) =>
@@ -79,6 +79,7 @@ function commandSpeaker(command: string): Speaker {
         input: text,
         env: { ...process.env, MV_VOICE_OUTPUT: outputPath, MV_VOICE_NAME: voice ?? "" },
         signal,
+        timeoutMs,
       }),
   }
 }
@@ -91,23 +92,50 @@ function run(
     input?: string
     env?: NodeJS.ProcessEnv
     signal?: AbortSignal | undefined
+    timeoutMs?: number | undefined
   } = {},
 ) {
   return new Promise<void>((resolve, reject) => {
+    throwIfAborted(options.signal)
+    // Its own process group, so programs started by a shell command stop too.
+    const ownGroup = process.platform !== "win32"
     const child = spawn(command, args, {
       shell: options.shell ?? false,
       stdio: ["pipe", "ignore", "pipe"],
-      timeout: SPEECH_TIMEOUT_MS,
+      detached: ownGroup,
       ...(options.env ? { env: options.env } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
     })
+    let timedOut = false
+    const stop = () => {
+      if (child.pid === undefined) return
+      try {
+        if (ownGroup) process.kill(-child.pid, "SIGKILL")
+        else child.kill("SIGKILL")
+      } catch {
+        // Already gone.
+      }
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      stop()
+    }, options.timeoutMs ?? SPEECH_TIMEOUT_MS)
+    options.signal?.addEventListener("abort", stop, { once: true })
+    const settled = () => {
+      clearTimeout(timer)
+      options.signal?.removeEventListener("abort", stop)
+    }
     let stderr = ""
     child.stderr!.on("data", (chunk: Buffer) => {
       stderr = (stderr + chunk.toString("utf8")).slice(-MAX_ERROR_CHARS)
     })
-    child.once("error", reject)
+    child.once("error", (error) => {
+      settled()
+      reject(error)
+    })
     child.once("close", (code, signal) => {
-      if (code === 0) resolve()
+      settled()
+      if (timedOut) reject(new Error("the command took too long"))
+      else if (code === 0) resolve()
       else reject(new Error(`the command ${signal ? `was stopped by ${signal}` : `exited with code ${code}`}. ${stderr.trim()}`.trim()))
     })
     // A command that ignores its input may close it early.
@@ -135,9 +163,10 @@ export async function prepareNarration({
   scenes,
   options,
   ffmpegPath,
-  cacheDir = defaultVoiceCacheDir(),
+  cacheDir: requestedCacheDir = defaultVoiceCacheDir(),
   env = process.env,
   signal,
+  commandTimeoutMs,
 }: {
   scenes: readonly Scene[]
   options: NarrationOptions
@@ -145,10 +174,13 @@ export async function prepareNarration({
   cacheDir?: string | undefined
   env?: NodeJS.ProcessEnv | undefined
   signal?: AbortSignal | undefined
+  commandTimeoutMs?: number | undefined
 }): Promise<PreparedNarration[]> {
   const spoken = scenes.flatMap(({ voice }, sceneIndex) => (voice ? [{ voice, sceneIndex }] : []))
   if (spoken.length === 0) return []
-  const speaker = "command" in options ? commandSpeaker(options.command) : openAiSpeaker(env)
+  const speaker = "command" in options ? commandSpeaker(options.command, commandTimeoutMs) : openAiSpeaker(env)
+  // ffmpeg may run in another directory.
+  const cacheDir = path.resolve(requestedCacheDir)
   await mkdir(cacheDir, { recursive: true })
 
   // Scenes that say the same thing share one clip.
@@ -179,10 +211,10 @@ export async function prepareNarration({
       await run(ffmpegPath, [
         "-v", "error", "-nostdin", "-i", source,
         "-vn", "-ac", "1", "-ar", String(NARRATION_SAMPLE_RATE), "-f", "s16le", decoded,
-      ])
+      ], { signal })
       if ((await fileSize(decoded)) === 0) throw new Error("the audio is empty")
-      // Renaming makes a finished clip appear at once, also to parallel renders.
-      await rename(decoded, pcmPath)
+      throwIfAborted(signal)
+      await publishClip(decoded, pcmPath)
       return pcmPath
     } catch (error) {
       if (signal?.aborted) throw new RenderCancelledError()
@@ -205,6 +237,19 @@ export async function prepareNarration({
       }
     }),
   )
+}
+
+/**
+ * Make a finished clip appear at once. One that a parallel render published
+ * first stays, because that render has already timed its scenes to it.
+ */
+async function publishClip(decoded: string, pcmPath: string) {
+  try {
+    await link(decoded, pcmPath)
+  } catch {
+    // Taken, or a file system without hard links.
+    if ((await fileSize(pcmPath)) === 0) await rename(decoded, pcmPath)
+  }
 }
 
 /** Run at most `limit` tasks at once, and none after one has failed. */

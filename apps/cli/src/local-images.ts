@@ -28,9 +28,14 @@ function isDocumentRelative(src: string) {
   return !/^[a-z][a-z0-9+.-]*:/i.test(src) && !src.startsWith("/") && !src.startsWith("\\")
 }
 
-function isInside(root: string, candidate: string) {
+export function isInside(root: string, candidate: string) {
   const relative = path.relative(root, candidate)
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
+  return (
+    relative !== "" &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  )
 }
 
 async function resolveLocalImage(src: string, baseDir: string, roots: string[]) {

@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { execFileSync } from "node:child_process"
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -176,6 +177,64 @@ integration("scene images", () => {
       stdout.mockRestore()
       stderr.mockRestore()
       await rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("keeps an existing video when a later scene's image is missing", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "mv-strict-overwrite-"))
+    try {
+      await writeFile(path.join(dir, "out.mp4"), "the old video")
+      await expect(
+        renderVideo({
+          markdown: `${imageScene(`${origin}/a.svg`)}\n---\n\n${imageScene(`${origin}/missing.svg`)}`,
+          outputPath: "out.mp4",
+          cwd: dir,
+          resolution: "480p",
+          overwrite: true,
+          failOnImageError: true,
+        }),
+      ).rejects.toThrow(/missing\.svg/)
+      expect(await readdir(dir)).toEqual(["out.mp4"])
+      expect(await readFile(path.join(dir, "out.mp4"), "utf8")).toBe("the old video")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("shows the first frame of an animated image at any time", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "mv-gif-"))
+    try {
+      execFileSync("ffmpeg", [
+        "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x36:d=0.1:r=10",
+        "-f", "lavfi", "-i", "color=blue:s=64x36:d=0.5:r=10",
+        "-filter_complex", "[0][1]concat", path.join(dir, "a.gif"),
+      ])
+      const { frames } = await renderFrames({
+        markdown: imageScene("./a.gif"), times: [0.8, 1, 1.2, 1.4, 1.6],
+        resolution: "480p", cwd: dir, allowLocalImages: true,
+      })
+      for (const { png } of frames) {
+        const [red, , blue] = centerPixel(png)
+        expect(red).toBeGreaterThan(200)
+        expect(blue).toBeLessThan(50)
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  // Root can read every file, so there is nothing to test.
+  it.skipIf(process.getuid?.() === 0)("reports a local image that cannot be read", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "mv-unreadable-"))
+    try {
+      await writeFile(path.join(dir, "a.svg"), RED_SVG)
+      await chmod(path.join(dir, "a.svg"), 0)
+      const result = await renderFrames({
+        markdown: imageScene("./a.svg"), times: [1], resolution: "480p", cwd: dir, allowLocalImages: true,
+      })
+      expect(result.imageFailures).toMatchObject([{ reason: "failed" }])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
     }
   }, 60_000)
 

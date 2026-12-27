@@ -1,5 +1,6 @@
-import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises"
-import { existsSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { mkdir, mkdtemp, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises"
+import { existsSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { performance } from "node:perf_hooks"
@@ -492,8 +493,14 @@ export async function renderVideo(
     overwrite: settings.overwrite,
     allowOutsideCwd: settings.allowOutsideCwd,
   })
-  const outputExisted = existsSync(outputPath)
   await mkdir(path.dirname(outputPath), { recursive: true })
+  // Encode beside the destination and move the result there when it is complete,
+  // so a render that fails or is cancelled leaves an existing file untouched.
+  const destination = existsSync(outputPath) ? realpathSync(outputPath) : outputPath
+  const encodePath = path.join(
+    path.dirname(destination),
+    `.${randomUUID()}.partial${path.extname(destination)}`,
+  )
 
   const captionsFor = (source: typeof document) =>
     generateCaptionSidecars(source, { activeLocale: settings.locale ?? null })
@@ -551,7 +558,7 @@ export async function renderVideo(
       speed: settings.speed,
       fps,
       totalDuration,
-      outputPath,
+      outputPath: encodePath,
       overwrite: settings.overwrite,
       ...(preparedMusic ? { music: { ...music!, inputPath: preparedMusic.inputPath } } : {}),
       narration: narration.map(({ sceneIndex, pcmPath }) => ({
@@ -675,6 +682,11 @@ export async function renderVideo(
     })
     await ffmpeg.finish()
     encodingStarted = false
+    throwIfAborted(options.signal)
+    if (!settings.overwrite && existsSync(outputPath)) {
+      throw new UsageError(`Output already exists: ${outputPath} (use --overwrite to replace it).`)
+    }
+    await rename(encodePath, destination)
 
     if (hasCaptions) {
       await writeFile(sidecarPaths.srtPath, captionSidecars.srt, "utf8")
@@ -709,9 +721,7 @@ export async function renderVideo(
     }
   } catch (error) {
     ffmpeg?.abort()
-    if (!outputExisted) {
-      await unlink(outputPath).catch(() => undefined)
-    }
+    await unlink(encodePath).catch(() => undefined)
     throw error
   } finally {
     if (encodingStarted) ffmpeg?.abort()

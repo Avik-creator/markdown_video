@@ -499,6 +499,18 @@ describe("ChartScene line and pie markup", () => {
     ],
   };
 
+  it("draws the whole line at once with animate:false", () => {
+    expect(renderChart({ ...line!, animate: true }, 0.4)).toContain('stroke-dashoffset="0.5"');
+    expect(renderChart({ ...line!, animate: false }, 0.4)).toContain('stroke-dashoffset="0"');
+  });
+
+  it("names line chart points in the legend when labels do not fit", () => {
+    const label = "North America enterprise subscriptions";
+    const html = renderChart({ ...line!, data: [{ label, value: 1 }, { label: "EU", value: 2 }] }, 2);
+    expect(html).not.toContain(`>${label}</text>`);
+    expect(html).toContain(label);
+  });
+
   it("draws a line chart with one labelled point per item", () => {
     const html = renderChart(line, 2);
     const points = html.match(/<polyline points="([^"]+)"/)?.[1]?.split(" ");

@@ -372,10 +372,13 @@ URLs render as blocked/broken images instead of giving the document network
 egress.
 
 Each frame waits for its images to load and decode, for up to 15 seconds per
-image. An image that fails or times out is left out of the frames, and
+image. Capture then goes on without an image that failed or timed out, and
 `render`, `preview` and `diff` print a warning naming it on stderr. The exit
 code does not change unless `--strict` is passed. The programmatic API returns the same list as
 `imageFailures`.
+
+Animated GIF, WebP and AVIF images show their first frame, so that a script
+always renders to the same video.
 
 Relative image paths such as `./screenshot.png` resolve against the markdown
 file's folder (or cwd for stdin/`--markdown`). The file must be a PNG, JPEG,

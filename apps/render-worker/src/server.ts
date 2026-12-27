@@ -211,6 +211,8 @@ async function handleRequest({
   }
 }
 
+const MAX_IMAGE_FAILURES_HEADER_LENGTH = 6_000
+
 /** Bounded, because proxies reject responses with very large headers. */
 function imageFailuresHeader(
   failures: ImageLoadFailure[] = [],
@@ -219,7 +221,14 @@ function imageFailuresHeader(
   const bounded = failures
     .slice(0, 10)
     .map(({ src, reason }) => ({ src: [...src.slice(0, 400)].slice(0, 200).join(""), reason }))
-  return { "x-mv-image-failures": encodeURIComponent(JSON.stringify(bounded)) }
+  // Clients reject responses with more than 16 KB of headers, and encoding can
+  // make a source twelve times longer.
+  let value = encodeURIComponent(JSON.stringify(bounded))
+  while (value.length > MAX_IMAGE_FAILURES_HEADER_LENGTH && bounded.length > 1) {
+    bounded.pop()
+    value = encodeURIComponent(JSON.stringify(bounded))
+  }
+  return { "x-mv-image-failures": value }
 }
 
 function isAbortLike(error: unknown) {

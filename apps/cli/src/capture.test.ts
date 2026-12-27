@@ -119,6 +119,22 @@ describe("captureFrames", () => {
       }),
     ).rejects.toThrow("Render cancelled.")
   })
+
+  it("stops when cancelled after every frame was captured", async () => {
+    const controller = new AbortController()
+    const written: number[] = []
+    await expect(
+      capture([fakeSource(String)], 4, {
+        signal: controller.signal,
+        writeFrame: async (_image, frame) => {
+          await new Promise((resolve) => setTimeout(resolve, 60))
+          written.push(frame)
+          if (frame === 1) controller.abort()
+        },
+      }),
+    ).rejects.toThrow("Render cancelled.")
+    expect(written).toEqual([0, 1])
+  })
 })
 
 describe("defaultCaptureConcurrency", () => {

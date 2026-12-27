@@ -31,6 +31,13 @@ describe("!voice", () => {
   it.each(["!voice", "!voice Hello there", '!voice " "'])("reports missing or unquoted text: %s", (line) => {
     const { errors } = validateMarkdownSyntax(`!scene\n${line}\n!text\nHi`);
     expect(errors).toMatchObject([{ line: 2, message: "!voice needs the narration in double quotes" }]);
+  })
+
+  it("checks a long unclosed quote quickly", () => {
+    const started = performance.now()
+    const { errors } = validateMarkdownSyntax(`!scene\n!voice "${"a".repeat(200_000)}\n!text\nHi`)
+    expect(errors).toHaveLength(1)
+    expect(performance.now() - started).toBeLessThan(2_000)
   });
 
   it("warns about narration outside a scene", () => {

@@ -31,7 +31,8 @@ mkdir -p "$cache"
 
 install_from_cache() {
   compgen -G "$cache/*.deb" >/dev/null || return 1
-  "${as_root[@]}" apt-get install -y --no-install-recommends --no-download "$cache"/*.deb
+  "${as_root[@]}" apt-get install -y --no-install-recommends --no-download "$cache"/*.deb &&
+    command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null
 }
 
 download_and_install() {

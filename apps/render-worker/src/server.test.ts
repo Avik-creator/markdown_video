@@ -295,4 +295,17 @@ describe("render worker HTTP service", () => {
     expect(response.status).toBe(200)
     expect(JSON.parse(decodeURIComponent(response.headers.get("x-mv-image-failures")!))).toEqual(imageFailures)
   })
+
+  it("keeps the image header small enough for clients to accept", async () => {
+    const imageFailures = Array.from({ length: 10 }, (_, index) => ({
+      src: `https://example.com/${"界".repeat(200)}${index}.png`,
+      reason: "failed" as const,
+    }))
+    const renderers = rendererOverrides()
+    renderers.renderVideo = vi.fn(async () => ({ ...videoOutput(), imageFailures }))
+    const response = await postJson(`${await startServer(renderers)}/v1/video`, { markdown: "!scene\n!text\nHi" })
+
+    expect(response.status).toBe(200)
+    expect(JSON.parse(decodeURIComponent(response.headers.get("x-mv-image-failures")!)).length).toBeGreaterThan(0)
+  })
 })

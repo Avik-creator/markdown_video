@@ -31,6 +31,11 @@ describe("prepareLocalImages", () => {
     expect(images.files.get(images.urls["../logo.svg"]!)).toBe(path.join(project, "logo.svg"))
   })
 
+  it("accepts file names that start with two dots", async () => {
+    await writeFile(path.join(project, "docs", "..shot.png"), "png")
+    expect((await prepare(["./..shot.png"])).problems.size).toBe(0)
+  })
+
   it("leaves URLs, data images and rooted paths alone", async () => {
     const images = await prepare(["https://example.com/a.png", "data:image/png;base64,AA", "/a.png", "//host/a.png"])
     expect(images).toEqual({ urls: {}, files: new Map(), problems: new Map() })

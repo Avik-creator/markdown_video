@@ -634,7 +634,7 @@ function validateMetadataDirectives(
           severity: "warning",
           suggestion: "Move it below the !scene it narrates",
         });
-      } else if (!/^"[^"]*[^"\s][^"]*"/.test(directive.args)) {
+      } else if (!/^"([^"]*)"/.exec(directive.args)?.[1]?.trim()) {
         errors.push({
           line: lineNumber,
           message: "!voice needs the narration in double quotes",

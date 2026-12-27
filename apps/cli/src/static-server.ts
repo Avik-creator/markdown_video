@@ -1,3 +1,4 @@
+import { once } from "node:events"
 import { createServer } from "node:http"
 import { createReadStream } from "node:fs"
 import { stat } from "node:fs/promises"
@@ -5,7 +6,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { RenderError } from "./errors.js"
-import { LOCAL_IMAGE_TYPES } from "./local-images.js"
+import { isInside, LOCAL_IMAGE_TYPES } from "./local-images.js"
 
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -64,8 +65,7 @@ function sendFile(
 
   const withoutLeadingSlash = decoded.replace(/^\/+/, "")
   const resolved = path.resolve(rootDir, withoutLeadingSlash)
-  const relative = path.relative(rootDir, resolved)
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (!isInside(rootDir, resolved)) {
     response.writeHead(403).end("Forbidden")
     return
   }
@@ -77,15 +77,19 @@ function sendFile(
         : resolved
       return stat(filePath).then((fileStats) => ({ filePath, fileStats }))
     })
-    .then(({ filePath, fileStats }) => {
+    .then(async ({ filePath, fileStats }) => {
       if (!fileStats.isFile()) throw new Error("not a file")
+      const file = createReadStream(filePath)
+      // Rejects for a file that exists but cannot be read.
+      await once(file, "open")
+      file.on("error", () => response.destroy())
       response.writeHead(200, {
         "content-type": MIME_TYPES[path.extname(filePath).toLowerCase()] ??
           "application/octet-stream",
         "content-length": fileStats.size,
         "cache-control": "no-store",
       })
-      createReadStream(filePath).pipe(response)
+      file.pipe(response)
     })
     .catch(() => {
       response.writeHead(404).end("Not found")
