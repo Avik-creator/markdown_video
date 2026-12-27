@@ -5,3 +5,8 @@ packages:
 peerDependencyRules:
   allowedVersions:
     "mcp-handler>@modelcontextprotocol/sdk": ">=1.32.0"
+
+# Patched versions of packages that dependencies still pin to older ones.
+overrides:
+  "hono@<4.13.26": "^4.13.26"
+  "zod@>=4 <4.6.6": "^4.6.6"
