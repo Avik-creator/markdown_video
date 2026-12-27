@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  imageFailuresSchema,
+  parseImageFailuresHeader,
+  type RenderImageFailure,
+} from "@/lib/render-image-failures";
+
 const PREVIEW_TIMEOUT_MS = 22_000;
 const VIDEO_TIMEOUT_MS = 47_000;
 const MAX_ERROR_BODY_CHARS = 1_000;
@@ -17,6 +23,7 @@ const previewResponseSchema = z.object({
     )
     .min(3)
     .max(6),
+  imageFailures: imageFailuresSchema,
 });
 
 export type WorkerPreviewResponse = z.infer<typeof previewResponseSchema>;
@@ -29,6 +36,7 @@ export interface WorkerVideoResponse {
   fps: number;
   totalFrames: number;
   sizeBytes: number;
+  imageFailures: RenderImageFailure[];
 }
 
 export class RenderWorkerConfigurationError extends Error {
@@ -173,5 +181,6 @@ export async function renderWorkerVideo(input: {
     fps: numericHeader(response, "x-mv-fps"),
     totalFrames: numericHeader(response, "x-mv-frames"),
     sizeBytes: mp4.byteLength,
+    imageFailures: parseImageFailuresHeader(response.headers.get("x-mv-image-failures")),
   };
 }

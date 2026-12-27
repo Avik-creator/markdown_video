@@ -6,6 +6,7 @@ import {
   validateExportInput,
 } from "@markdown-video/core";
 import { z } from "zod";
+import { imageFailuresSchema, type RenderImageFailure } from "@/lib/render-image-failures";
 
 import { getSandboxCliBundle, RenderSandboxBundleError } from "./bundle";
 
@@ -81,6 +82,7 @@ const previewResponseSchema = z.strictObject({
     )
     .min(3)
     .max(6),
+  imageFailures: imageFailuresSchema,
 });
 
 export type SandboxPreviewInput = z.infer<typeof previewRequestSchema>;
@@ -95,6 +97,7 @@ export interface SandboxVideoResponse {
   fps: number;
   totalFrames: number;
   sizeBytes: number;
+  imageFailures: RenderImageFailure[];
 }
 
 export class RenderSandboxConfigurationError extends Error {
@@ -426,6 +429,15 @@ function validateMp4(mp4: Buffer) {
   }
 }
 
+/** The MP4 is the result; an unreadable report only loses its warnings. */
+function parseVideoImageFailures(stdout: string): RenderImageFailure[] {
+  try {
+    return z.object({ imageFailures: imageFailuresSchema }).parse(JSON.parse(stdout)).imageFailures;
+  } catch {
+    return [];
+  }
+}
+
 export async function renderSandboxVideo(
   rawInput: SandboxVideoInput,
   dependencies: SandboxRenderDependencies = {}
@@ -460,10 +472,17 @@ export async function renderSandboxVideo(
         "--fps",
         String(fps),
         "--deny-remote-network",
+        "--json",
       ];
       optionalCliOption(args, "--aspect-ratio", options.aspectRatio);
       optionalCliOption(args, "--locale", options.locale);
-      await runCliCommand(sandbox, args, SANDBOX_VIDEO_TIMEOUT_MS, signal, "video render");
+      const stdout = await runCliCommand(
+        sandbox,
+        args,
+        SANDBOX_VIDEO_TIMEOUT_MS,
+        signal,
+        "video render"
+      );
 
       const mp4 = await sandbox.readFileToBuffer(
         { path: "output.mp4", cwd: JOB_CWD },
@@ -486,6 +505,7 @@ export async function renderSandboxVideo(
         fps,
         totalFrames: getTotalFrameCount(duration, fps),
         sizeBytes: mp4.byteLength,
+        imageFailures: parseVideoImageFailures(stdout),
       };
     }
   );

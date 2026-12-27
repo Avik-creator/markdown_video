@@ -126,7 +126,7 @@ describe("renderSandboxPreview", () => {
       dependencies
     );
 
-    expect(result).toEqual(payload);
+    expect(result).toEqual({ ...payload, imageFailures: [] });
     expect(fork).toHaveBeenCalledOnce();
     expect(fork.mock.calls[0]?.[0]).toMatchObject({
       sourceSandbox: "mdv-render-template",
@@ -242,6 +242,17 @@ describe("renderSandboxVideo", () => {
     );
     expect(sandbox.stop).toHaveBeenCalledOnce();
     expect(sandbox.delete).toHaveBeenCalledOnce();
+  });
+
+  it("reports images the CLI could not load", async () => {
+    const imageFailures = [{ src: "https://example.com/a.png", reason: "failed" }];
+    const { sandbox, commandParams } = makeSandbox({ stdout: JSON.stringify({ imageFailures }) });
+    const { dependencies } = makeDependencies(sandbox);
+
+    const result = await renderSandboxVideo({ markdown: MARKDOWN }, dependencies);
+
+    expect((commandParams[0] as { args: string[] }).args).toContain("--json");
+    expect(result.imageFailures).toEqual(imageFailures);
   });
 
   it("passes explicit render options through as CLI arguments", async () => {

@@ -78,6 +78,7 @@ Render options:
       --allow-outside-cwd    permit output outside the working directory
       --deny-remote-network  block all non-loopback browser network requests
       --burn-captions        burn generated captions into the video frames
+      --json                 print one JSON object describing the result to stdout
       --strict               fail on script errors or images that do not load
       --ffmpeg <path>        ffmpeg executable (default: FFMPEG_BIN or PATH)
       --chromium <path>      Chromium executable (default: Playwright browser)
@@ -111,7 +112,7 @@ Input:
 
 Output modes (choose one):
       --json                 print one JSON object to stdout:
-                             {duration,width,height,frames:[{time,pngBase64}]}
+                             {duration,width,height,frames:[{time,pngBase64}],imageFailures}
       --output-dir <dir>     write numbered lossless PNG files to a directory
 
 Preview options:
@@ -396,6 +397,7 @@ async function runPreviewCommand(argv: string[]) {
           time: frame.time,
           pngBase64: frame.png.toString("base64"),
         })),
+        imageFailures: result.imageFailures,
       })}\n`)
       return 0
     }
@@ -604,6 +606,19 @@ export async function main(argv = process.argv.slice(2)) {
     process.stderr.write(
       `Rendered ${result.width}x${result.height} ${result.format} (${result.totalFrames} frames at ${result.fps}fps) in ${result.elapsedSeconds.toFixed(1)}s -> ${result.outputPath}\n`,
     )
+    if (args.json) {
+      process.stdout.write(`${JSON.stringify({
+        output: result.outputPath,
+        format: result.format,
+        width: result.width,
+        height: result.height,
+        fps: result.fps,
+        totalFrames: result.totalFrames,
+        duration: result.totalDuration,
+        elapsedSeconds: result.elapsedSeconds,
+        imageFailures: result.imageFailures,
+      })}\n`)
+    }
     return 0
   } finally {
     finishProgressLine()

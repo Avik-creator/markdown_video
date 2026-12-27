@@ -7,6 +7,7 @@ import {
   enforceMcpRenderVideoRateLimit,
   type RateLimitRequestLike,
 } from "@/lib/rate-limit";
+import { describeImageFailures } from "@/lib/render-image-failures";
 import {
   isRenderStorageConfigured,
   storeRenderVideo,
@@ -155,7 +156,7 @@ export function registerRenderTools(server: McpServer) {
             type: "text" as const,
             text: `Rendered ${result.frames.length} preview frame(s) at ${result.frames
               .map((frame) => `${frame.time}s`)
-              .join(", ")} for a ${result.duration}s video (${result.width}×${result.height}).`,
+              .join(", ")} for a ${result.duration}s video (${result.width}×${result.height}).${describeImageFailures(result.imageFailures)}`,
           },
           ...result.frames.map((frame) => ({
             type: "image" as const,
@@ -221,13 +222,14 @@ export function registerRenderTools(server: McpServer) {
         sizeBytes: stored.sizeBytes,
         expiresAt: stored.expiresAt,
         ttlSeconds: stored.ttlSeconds,
+        imageFailures: rendered.imageFailures,
       };
 
       return {
         content: [
           {
             type: "text" as const,
-            text: `Rendered MP4: ${url}\n\nDuration: ${stored.duration}s\nSize: ${stored.sizeBytes} bytes\nResolution: ${stored.width}×${stored.height} @ ${stored.fps}fps\nExpires: ${stored.expiresAt} (${stored.ttlSeconds / 3600} hour TTL)`,
+            text: `Rendered MP4: ${url}\n\nDuration: ${stored.duration}s\nSize: ${stored.sizeBytes} bytes\nResolution: ${stored.width}×${stored.height} @ ${stored.fps}fps\nExpires: ${stored.expiresAt} (${stored.ttlSeconds / 3600} hour TTL)${describeImageFailures(rendered.imageFailures)}`,
           },
         ],
         structuredContent: metadata,

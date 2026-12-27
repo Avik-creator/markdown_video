@@ -135,6 +135,7 @@ markdown-video --markdown "<markdown>" --output <output.mp4>
 | `--allow-outside-cwd` | Permit output outside the current working directory. By default output must remain inside cwd. |
 | `--deny-remote-network` | Block non-loopback browser requests. Use for untrusted markdown; `data:`/`blob:` images still work. |
 | `--burn-captions` | Composite generated captions into the DOM before capture, so no ffmpeg subtitles filter or libass build is needed. |
+| `--json` | Print one JSON object to stdout after rendering: `{output,format,width,height,fps,totalFrames,duration,elapsedSeconds,imageFailures}`. |
 | `--strict` | Exit with code 1 instead of rendering when the script has errors, or when an image does not load. |
 | `--ffmpeg <path>` | ffmpeg executable. Default: `FFMPEG_BIN`, then `ffmpeg` on PATH. |
 | `--chromium <path>` | Chrome/Chromium executable. Default: Playwright-managed Chromium. |
@@ -171,7 +172,7 @@ Choose exactly one output mode:
 
 | Option | Meaning |
 | --- | --- |
-| `--json` | Print exactly one JSON object to stdout: `{duration,width,height,frames:[{time,pngBase64}]}`. No extra stdout text is emitted; diagnostics use stderr. |
+| `--json` | Print exactly one JSON object to stdout: `{duration,width,height,frames:[{time,pngBase64}],imageFailures:[{src,reason}]}`. No extra stdout text is emitted; diagnostics use stderr. |
 | `--output-dir <dir>` | Write numbered files such as `frame-001-t0.000s.png`. Existing files are protected unless `--overwrite` is passed. |
 
 Relevant render flags are supported: `--resolution` (`480p` through `4k`; default `1080p`), `--aspect-ratio` (`16:9`, `9:16`, `1:1`, `4:3`), `--locale`, `--deny-remote-network`, `--strict`, and `--chromium`. Encoding-specific flags such as `--quality`, `--speed`, `--fps`, `--format`, and `--burn-captions` do not apply because direct PNG capture invokes no video encoder. `--output-dir` is confined to the current working directory unless `--allow-outside-cwd` is explicit.

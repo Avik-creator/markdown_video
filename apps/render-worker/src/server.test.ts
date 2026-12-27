@@ -283,4 +283,16 @@ describe("render worker HTTP service", () => {
     expect(response.status).toBe(405)
     expect(response.headers.get("allow")).toBe("POST")
   })
+
+  it("attaches images that could not be loaded to the video response", async () => {
+    const imageFailures = [{ src: "https://example.com/ünï.png", reason: "failed" as const }]
+    const renderers = rendererOverrides()
+    renderers.renderVideo = vi.fn(async () => ({ ...videoOutput(), imageFailures }))
+    const baseUrl = await startServer(renderers)
+
+    const response = await postJson(`${baseUrl}/v1/video`, { markdown: "!scene\n!text\nHi" })
+
+    expect(response.status).toBe(200)
+    expect(JSON.parse(decodeURIComponent(response.headers.get("x-mv-image-failures")!))).toEqual(imageFailures)
+  })
 })

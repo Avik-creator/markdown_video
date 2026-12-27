@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 
-import { UsageError } from "markdown-video"
+import { UsageError, type ImageLoadFailure } from "markdown-video"
 import { ZodError } from "zod"
 
 import type { RenderWorkerConfig } from "./config.js"
@@ -198,6 +198,7 @@ async function handleRequest({
       "x-mv-fps": String(output.fps),
       "x-mv-frames": String(output.totalFrames),
       "x-mv-elapsed-seconds": output.elapsedSeconds.toFixed(3),
+      ...imageFailuresHeader(output.imageFailures),
     })
     response.end(output.mp4)
   } catch (error) {
@@ -208,6 +209,17 @@ async function handleRequest({
   } finally {
     queueWait.clear()
   }
+}
+
+/** Bounded, because proxies reject responses with very large headers. */
+function imageFailuresHeader(
+  failures: ImageLoadFailure[] = [],
+): Record<string, string> {
+  if (failures.length === 0) return {}
+  const bounded = failures
+    .slice(0, 10)
+    .map(({ src, reason }) => ({ src: [...src.slice(0, 400)].slice(0, 200).join(""), reason }))
+  return { "x-mv-image-failures": encodeURIComponent(JSON.stringify(bounded)) }
 }
 
 function isAbortLike(error: unknown) {

@@ -39,6 +39,7 @@ export interface CliArgs {
   denyRemoteNetwork: boolean
   burnCaptions: boolean
   strict: boolean
+  json: boolean
   ffmpegPath?: string | undefined
   chromiumExecutablePath?: string | undefined
   help: boolean
@@ -107,6 +108,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
         "deny-remote-network": { type: "boolean" },
         "burn-captions": { type: "boolean" },
         strict: { type: "boolean" },
+        json: { type: "boolean" },
         ffmpeg: { type: "string" },
         chromium: { type: "string" },
         help: { type: "boolean", short: "h" },
@@ -170,6 +172,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
     denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
     burnCaptions: parsed.values["burn-captions"] === true,
     strict: parsed.values.strict === true,
+    json: parsed.values.json === true,
     ffmpegPath: stringValue(parsed.values.ffmpeg),
     chromiumExecutablePath: stringValue(parsed.values.chromium),
     help: parsed.values.help === true,

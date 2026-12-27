@@ -374,6 +374,7 @@ describe("MCP route", () => {
         time,
         pngBase64: Buffer.from(`png-${time}`).toString("base64"),
       })),
+      imageFailures: [{ src: "https://example.com/blocked.png", reason: "failed" }],
     });
 
     const { body } = await rpc("tools/call", {
@@ -383,6 +384,7 @@ describe("MCP route", () => {
 
     expect(body.result.isError).not.toBe(true);
     expect(body.result.content[0].text).toContain("Rendered 3 preview frame");
+    expect(body.result.content[0].text).toContain("https://example.com/blocked.png");
     expect(body.result.content.slice(1)).toEqual(
       [0, 1, 2].map((time) => ({
         type: "image",
@@ -402,6 +404,7 @@ describe("MCP route", () => {
       fps: 12,
       totalFrames: 12,
       sizeBytes: 3,
+      imageFailures: [],
     });
     storeRenderVideo.mockResolvedValueOnce({
       id: "a".repeat(32),

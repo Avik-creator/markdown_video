@@ -162,7 +162,9 @@ integration("scene images", () => {
       const preview = JSON.parse(output.join("")) as { frames: Array<{ pngBase64: string }> }
       expect(centerPixel(Buffer.from(preview.frames[0]!.pngBase64, "base64"))).toEqual([255, 0, 0])
 
-      expect(await main(["render", "docs/video.md", "-o", "out.mp4", "--strict", ...size])).toBe(0)
+      output.length = 0
+      expect(await main(["render", "docs/video.md", "-o", "out.mp4", "--strict", "--json", ...size])).toBe(0)
+      expect(JSON.parse(output.join(""))).toMatchObject({ width: 854, totalFrames: 60, imageFailures: [] })
       expect((await readFile("out.mp4")).length).toBeGreaterThan(1_000)
       expect(await main(["diff", "docs/video.md", "docs/video.md", ...size])).toBe(0)
       expect(errors.join("")).not.toContain("Warning")
