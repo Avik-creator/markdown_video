@@ -14,6 +14,7 @@ import { KeyboardShortcuts } from "../keyboard-shortcuts"
 import { FindReplace } from "../find-replace"
 import { ShareModal } from "../share-modal"
 import { InsertPalette } from "../insert-palette"
+import { hasUnsavedChanges, saveProject as saveToAccount, setOpenProject, startAccount, useAccount } from "@/lib/use-account"
 import { useVideoStore } from "@/lib/use-video-store"
 import { NEW_PROJECT_MARKDOWN } from "@/lib/default-markdown"
 import type { InsertableSnippet } from "@/lib/editor/snippets"
@@ -55,8 +56,14 @@ export function VideoEditor({ initialMarkdown }: { initialMarkdown?: string }) {
   useEffect(() => {
     if (initialMarkdown) {
       setMarkdown(initialMarkdown)
+      // Opening the link of your own project continues that project.
+      setOpenProject(new URLSearchParams(window.location.search).get("project"), initialMarkdown)
     }
   }, [initialMarkdown, setMarkdown])
+
+  useEffect(() => {
+    void startAccount()
+  }, [])
 
   // The CodeMirror editor owns the live document and commits on a debounce,
   // so anything that reads or replaces the store markdown must first flush
@@ -79,6 +86,10 @@ export function VideoEditor({ initialMarkdown }: { initialMarkdown?: string }) {
   }, [flushEditor, redo])
 
   const saveProject = useCallback(() => {
+    if (useAccount.getState().account?.available) {
+      void saveToAccount()
+      return
+    }
     flushEditor()
     downloadMarkdownProject(useVideoStore.getState().markdown)
   }, [flushEditor])
@@ -94,6 +105,7 @@ export function VideoEditor({ initialMarkdown }: { initialMarkdown?: string }) {
         // Commit pending typing so undo can restore the pre-open document.
         flushEditor()
         useVideoStore.getState().setMarkdown(text)
+        setOpenProject(null)
       }
     }
     input.click()
@@ -111,9 +123,10 @@ export function VideoEditor({ initialMarkdown }: { initialMarkdown?: string }) {
   }, [])
 
   const createNewProject = useCallback(() => {
-    if (confirm("Create new project? Unsaved changes will be lost.")) {
+    if (!hasUnsavedChanges() || confirm("Create new project? Unsaved changes will be lost.")) {
       flushEditor()
       setMarkdown(NEW_PROJECT_MARKDOWN)
+      setOpenProject(null)
     }
   }, [flushEditor, setMarkdown])
 

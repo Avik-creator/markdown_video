@@ -27,7 +27,7 @@ Transform your Markdown into animated videos with a custom syntax that brings yo
 - **Theme Support**: Light and dark theme with customizable color schemes
 - **Voiceover**: Add `!voice "..."` to a scene and the CLI speaks it (with `--voice-provider` or `--voice-command`), times the scene to it, lowers the music and captions it. See [Voiceover](apps/cli/README.md#voiceover)
 - **Sharing and embeds**: Generate links that open a project in the editor, or embed a lightweight player (`/embed`). Small projects live entirely in the link; larger ones need a storage backend (Postgres or Redis) and are kept until nobody has opened them for 90 days
-- **Accounts (optional)**: Sign in with GitHub to keep projects at links that do not expire, and to list and delete them
+- **Accounts (optional)**: Sign in with GitHub to save projects and open them anywhere. A saved project's link does not expire and shows the last saved version
 
 > **Platform note:** The editor is designed primarily for modern desktop browsers. Mobile editing is not optimized yet, and browser-based export can be resource-intensive for longer videos.
 
@@ -140,7 +140,7 @@ Accounts are off until you set them up, and need Postgres (`NEON_DATABASE_URL` o
 1. Create an OAuth app at <https://github.com/settings/developers> with the callback URL `<your site>/api/auth/github/callback`.
 2. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `SESSION_SECRET` (`openssl rand -hex 32`), then redeploy.
 
-Sign-in asks GitHub for no permissions beyond the public profile. Only the GitHub user ID is stored, next to the projects someone keeps (up to 50). Changing `SESSION_SECRET` signs everyone out.
+Sign-in asks GitHub for no permissions beyond the public profile. Only the GitHub user ID is stored, next to the projects someone saves (up to 50). Changing `SESSION_SECRET` signs everyone out.
 
 ## ☁️ Deploying MCP rendering
 
