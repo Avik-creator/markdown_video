@@ -40,6 +40,8 @@ export {
   type RenderVideoOptions,
   type RenderVideoResult,
 } from "./render.js"
+export type { NarrationOptions, VoiceProvider } from "./narration.js"
+export type { ImageLoadFailure } from "./image-warnings.js"
 export {
   EXPORT_SPEED_VALUES,
   RESOLUTION_VALUES,

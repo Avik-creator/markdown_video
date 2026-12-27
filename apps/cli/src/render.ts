@@ -1,25 +1,39 @@
-import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises"
-import { existsSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { mkdir, mkdtemp, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises"
+import { existsSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { performance } from "node:perf_hooks"
 
-import { type Browser, type Locator, type Page } from "playwright-core"
+import { type Browser, type Page } from "playwright-core"
 import {
+  applyNarrationDurations,
   captionSidecarPathsForOutput,
+  collectImageSources,
   createRenderPlan,
   generateCaptionSidecars,
+  getTimelineSegments,
   parseMarkdownFull,
   validateExportInput,
   type RenderPlan,
 } from "@markdown-video/core"
 
 import { openChromium } from "./browser.js"
+import {
+  captureFrames,
+  createPageCapture,
+  defaultCaptureConcurrency,
+  MAX_CAPTURE_CONCURRENCY,
+  type FrameSource,
+} from "./capture.js"
 import { RenderError, throwIfAborted, UsageError } from "./errors.js"
 import { assertFfmpegReady } from "./ffmpeg-check.js"
 import { buildFfmpegArgs, startFfmpeg, type FFmpegProcess } from "./ffmpeg.js"
+import { prepareLocalImages, type LocalImages } from "./local-images.js"
 import { prepareMusicInput } from "./music.js"
+import { prepareNarration, type NarrationOptions } from "./narration.js"
 import { resolveOutputPath } from "./paths.js"
+import { imageFailureMessage, type ImageLoadFailure } from "./image-warnings.js"
 import { serveRenderPage, type RenderPageServer } from "./static-server.js"
 import {
   resolveRenderSettings,
@@ -58,8 +72,15 @@ export interface RenderVideoOptions {
    * false so Chromium can only reach the loopback static asset origin.
    */
   allowRemoteNetwork?: boolean | undefined
-  /** Base directory for relative !music file paths. Defaults to cwd. */
+  /** Base directory for relative !music and image paths. Defaults to cwd. */
   markdownBaseDir?: string | undefined
+  /**
+   * Let relative image paths load files from the markdown's folder or cwd.
+   * Off by default, so a service rendering untrusted markdown exposes no files.
+   */
+  allowLocalImages?: boolean | undefined
+  /** Browser pages capturing at once, 1-8. Defaults to what the machine can take. */
+  concurrency?: number | undefined
   /**
    * Composite generated captions into video frames as DOM during capture.
    * Burn-in needs no ffmpeg subtitles filter or libass build: captions are
@@ -67,6 +88,12 @@ export interface RenderVideoOptions {
    * frames that already contain them.
    */
   burnCaptions?: boolean | undefined
+  /** Speak `!voice` text. Without this, narrated scenes stay silent. */
+  narration?: NarrationOptions | undefined
+  /** Where spoken clips are kept between renders. Defaults to the user cache. */
+  voiceCacheDir?: string | undefined
+  /** Stop at the first image that does not load, instead of leaving it out. */
+  failOnImageError?: boolean | undefined
   signal?: AbortSignal | undefined
   onProgress?: ((progress: RenderProgress) => void) | undefined
 }
@@ -84,6 +111,10 @@ export interface RenderVideoResult {
   captionPaths?: { srtPath: string; vttPath: string } | undefined
   hasAudio?: boolean | undefined
   captionsBurnedIn?: boolean | undefined
+  /** Scenes with `!voice` text that nothing spoke. */
+  silentNarrationCount?: number | undefined
+  /** Images that did not load and are therefore missing from the frames. */
+  imageFailures: ImageLoadFailure[]
 }
 
 export type RenderVideoBufferOptions = Omit<
@@ -104,6 +135,8 @@ export interface RenderVideoBufferResult {
   totalDuration: number
   elapsedSeconds: number
   sizeBytes: number
+  /** Images that did not load and are therefore missing from the frames. */
+  imageFailures: ImageLoadFailure[]
 }
 
 export interface RenderFramesOptions {
@@ -116,6 +149,11 @@ export interface RenderFramesOptions {
   chromiumExecutablePath?: string | undefined
   /** See RenderVideoOptions.allowRemoteNetwork. */
   allowRemoteNetwork?: boolean | undefined
+  cwd?: string | undefined
+  /** Base directory for relative image paths. Defaults to cwd. */
+  markdownBaseDir?: string | undefined
+  /** See RenderVideoOptions.allowLocalImages. */
+  allowLocalImages?: boolean | undefined
   signal?: AbortSignal | undefined
 }
 
@@ -130,6 +168,8 @@ export interface RenderFramesResult {
   height: number
   totalDuration: number
   elapsedSeconds: number
+  /** Images that did not load and are therefore missing from the frames. */
+  imageFailures: ImageLoadFailure[]
 }
 
 function progress(
@@ -139,7 +179,7 @@ function progress(
   options.onProgress?.(update)
 }
 
-function validateMarkdown(markdown: string) {
+export function validateMarkdown(markdown: string) {
   if (!markdown.trim()) {
     throw new UsageError("Markdown input is empty.")
   }
@@ -164,8 +204,15 @@ function parseDocument(markdown: string) {
 }
 
 interface BrowserRenderHost {
-  load(markdown: string): Promise<number>
-  seek(t: number): Promise<void>
+  load(
+    markdown: string,
+    options?: {
+      imageUrls: Record<string, string>
+      narrationDurations: Record<number, number>
+    },
+  ): Promise<number>
+  seek(t: number): Promise<boolean>
+  imageFailures(): ImageLoadFailure[]
   totalDuration: number
 }
 
@@ -175,9 +222,11 @@ declare global {
   }
 }
 
+const CAPTURE_SELECTOR = '[data-scene-preview="true"]'
+
 interface CaptureSession {
-  page: Page
-  captureTarget: Locator
+  pages: Page[]
+  imageFailures(): Promise<ImageLoadFailure[]>
   close(): Promise<void>
 }
 
@@ -194,12 +243,16 @@ async function preparePage({
   url,
   settings,
   markdown,
+  imageUrls,
+  narrationDurations,
   burnCaptions = false,
 }: {
   page: Page
   url: string
   settings: RenderSettings
   markdown: string
+  imageUrls: Record<string, string>
+  narrationDurations: Record<number, number>
   burnCaptions?: boolean | undefined
 }) {
   const query = new URLSearchParams()
@@ -215,7 +268,10 @@ async function preparePage({
     undefined,
     { timeout: 30_000 },
   )
-  return page.evaluate((source) => window.__mv!.load(source), markdown)
+  return page.evaluate(
+    ([source, loadOptions]) => window.__mv!.load(source, loadOptions),
+    [markdown, { imageUrls, narrationDurations }] as const,
+  )
 }
 
 /**
@@ -261,6 +317,9 @@ async function openCaptureSession({
   chromiumExecutablePath,
   allowRemoteNetwork = true,
   burnCaptions = false,
+  localImages,
+  narrationDurations = {},
+  pageCount = 1,
 }: {
   markdown: string
   settings: RenderSettings
@@ -269,12 +328,15 @@ async function openCaptureSession({
   chromiumExecutablePath?: string | undefined
   allowRemoteNetwork?: boolean | undefined
   burnCaptions?: boolean | undefined
+  localImages: LocalImages
+  narrationDurations?: Record<number, number> | undefined
+  pageCount?: number | undefined
 }): Promise<CaptureSession> {
   let server: RenderPageServer | null = null
   let browser: Browser | null = null
 
   try {
-    server = await serveRenderPage()
+    server = await serveRenderPage({ media: localImages.files })
     browser = await openChromium(chromiumExecutablePath)
 
     const context = await browser.newContext({
@@ -286,33 +348,47 @@ async function openCaptureSession({
       reducedMotion: "reduce",
       colorScheme: "dark",
     })
-    const page = await context.newPage()
-    if (!allowRemoteNetwork) {
-      await installLoopbackOnlyNetworkPolicy({
+    const { url } = server
+    const openPage = async () => {
+      const page = await context.newPage()
+      if (!allowRemoteNetwork) {
+        await installLoopbackOnlyNetworkPolicy({
+          page,
+          allowedOrigin: new URL(url).origin,
+        })
+      }
+
+      const browserDuration = await preparePage({
         page,
-        allowedOrigin: new URL(server.url).origin,
+        url,
+        settings,
+        markdown,
+        imageUrls: localImages.urls,
+        narrationDurations,
+        burnCaptions,
       })
+      if (Math.abs(browserDuration - totalDuration) > 1e-6) {
+        throw new RenderError(
+          `Browser parse duration (${browserDuration}) did not match CLI parse duration (${totalDuration}).`,
+        )
+      }
+      await page
+        .locator(CAPTURE_SELECTOR)
+        .waitFor({ state: "visible", timeout: 30_000 })
+      return page
     }
-
-    const browserDuration = await preparePage({
-      page,
-      url: server.url,
-      settings,
-      markdown,
-      burnCaptions,
-    })
-    if (Math.abs(browserDuration - totalDuration) > 1e-6) {
-      throw new RenderError(
-        `Browser parse duration (${browserDuration}) did not match CLI parse duration (${totalDuration}).`,
-      )
-    }
-
-    const captureTarget = page.locator('[data-scene-preview="true"]')
-    await captureTarget.waitFor({ state: "visible", timeout: 30_000 })
+    const pages = await Promise.all(Array.from({ length: pageCount }, openPage))
 
     return {
-      page,
-      captureTarget,
+      pages,
+      async imageFailures() {
+        const failures = (await Promise.all(pages.map(readImageFailures))).flat()
+        const bySource = new Map(failures.map((failure) => [failure.src, failure]))
+        return [...bySource.values()].map((failure) => {
+          const detail = localImages.problems.get(failure.src)
+          return detail ? { ...failure, detail } : failure
+        })
+      },
       async close() {
         if (browser) await closeSilently(() => browser!.close())
         if (server) await closeSilently(() => server!.close())
@@ -325,6 +401,44 @@ async function openCaptureSession({
   }
 }
 
+async function resolveLocalImages(
+  parsed: ReturnType<typeof parseMarkdownFull>,
+  options: Pick<RenderVideoOptions, "cwd" | "markdownBaseDir" | "allowLocalImages">,
+): Promise<LocalImages> {
+  const cwd = path.resolve(options.cwd ?? process.cwd())
+  return prepareLocalImages({
+    sources: options.allowLocalImages ? collectImageSources(parsed.scenes) : [],
+    baseDir: path.resolve(cwd, options.markdownBaseDir ?? cwd),
+    cwd,
+  })
+}
+
+function resolveConcurrency(
+  requested: number | undefined,
+  totalFrames: number,
+  plan: RenderPlan,
+) {
+  if (requested === undefined) {
+    return defaultCaptureConcurrency({
+      totalFrames,
+      pixelsPerFrame: plan.width * plan.height,
+    })
+  }
+  if (
+    !Number.isInteger(requested) ||
+    requested < 1 ||
+    requested > MAX_CAPTURE_CONCURRENCY
+  ) {
+    throw new UsageError(
+      `Concurrency must be an integer from 1 through ${MAX_CAPTURE_CONCURRENCY}.`,
+    )
+  }
+  return requested
+}
+
+function readImageFailures(page: Page) {
+  return page.evaluate(() => window.__mv!.imageFailures())
+}
 
 function validateRenderInput({
   markdown,
@@ -333,7 +447,10 @@ function validateRenderInput({
   markdown: string
   fps: number
 }) {
-  const parsed = parseDocument(markdown)
+  return validateParsedInput(parseDocument(markdown), fps)
+}
+
+function validateParsedInput(parsed: ReturnType<typeof parseDocument>, fps: number) {
   const scenes = parsed.scenes
   const totalDuration = scenes.reduce(
     (sum, scene) => sum + scene.duration,
@@ -358,13 +475,11 @@ export async function renderVideo(
   validateMarkdown(options.markdown)
   const settings = resolveRenderSettings(options)
   const cwd = path.resolve(options.cwd ?? process.cwd())
-  const { parsed, totalDuration, validation } = validateRenderInput({
+  const document = validateRenderInput({
     markdown: options.markdown,
     fps: settings.fps,
-  })
+  }).parsed
 
-  const fps = validation.outputFps
-  const totalFrames = validation.totalFrameCount
   const plan = createRenderPlan({
     resolution: settings.resolution,
     projectAspectRatio: settings.aspectRatio,
@@ -378,13 +493,18 @@ export async function renderVideo(
     overwrite: settings.overwrite,
     allowOutsideCwd: settings.allowOutsideCwd,
   })
-  const outputExisted = existsSync(outputPath)
   await mkdir(path.dirname(outputPath), { recursive: true })
+  // Encode beside the destination and move the result there when it is complete,
+  // so a render that fails or is cancelled leaves an existing file untouched.
+  const destination = existsSync(outputPath) ? realpathSync(outputPath) : outputPath
+  const encodePath = path.join(
+    path.dirname(destination),
+    `.${randomUUID()}.partial${path.extname(destination)}`,
+  )
 
-  const captionSidecars = generateCaptionSidecars(parsed, {
-    activeLocale: settings.locale ?? null,
-  })
-  const hasCaptions = captionSidecars.cues.length > 0
+  const captionsFor = (source: typeof document) =>
+    generateCaptionSidecars(source, { activeLocale: settings.locale ?? null })
+  const hasCaptions = captionsFor(document).cues.length > 0
   const sidecarPaths = captionSidecarPathsForOutput(outputPath)
   if (hasCaptions && !settings.overwrite) {
     for (const captionPath of [sidecarPaths.srtPath, sidecarPaths.vttPath]) {
@@ -396,21 +516,15 @@ export async function renderVideo(
     }
   }
 
-  // Burn-in is a capture-time DOM composition flag threaded to the render
-  // page, not an encode-time ffmpeg concern: frames reaching ffmpeg already
-  // contain the captions, so no subtitles filter, libass build, or font
-  // provisioning is involved on the encoding path.
-  const shouldBurnCaptions = options.burnCaptions === true && hasCaptions
-  const music = settings.format === "gif" ? undefined : parsed.music
+  const executable = options.ffmpegPath ?? process.env.FFMPEG_BIN ?? "ffmpeg"
+  const music = settings.format === "gif" ? undefined : document.music
   const mediaTempDir = music !== undefined
     ? await mkdtemp(path.join(tmpdir(), "markdown-video-media-"))
     : null
 
-  const executable = options.ffmpegPath ?? process.env.FFMPEG_BIN ?? "ffmpeg"
-  let preparedMusic
-  let ffmpegArgs: string[]
-  try {
-    preparedMusic = music && mediaTempDir
+  const prepareInputs = async () => {
+    // Speech can cost money, so it comes after the checks that can reject a render.
+    const preparedMusic = music && mediaTempDir
       ? await prepareMusicInput({
           music,
           markdownBaseDir: path.resolve(options.markdownBaseDir ?? cwd),
@@ -418,23 +532,78 @@ export async function renderVideo(
           allowExternalMusic: options.allowRemoteNetwork ?? true,
         })
       : undefined
-
-    ffmpegArgs = buildFfmpegArgs({
+    await assertFfmpegReady(executable)
+    const narration = options.narration && settings.format !== "gif"
+      ? await prepareNarration({
+          scenes: document.scenes,
+          options: options.narration,
+          ffmpegPath: executable,
+          cacheDir: options.voiceCacheDir,
+          signal: options.signal,
+        })
+      : []
+    const narrationDurations = Object.fromEntries(
+      narration.map(({ sceneIndex, duration }) => [sceneIndex, duration]),
+    )
+    const { parsed, totalDuration, validation } = validateParsedInput(
+      { ...document, scenes: applyNarrationDurations(document.scenes, narrationDurations) },
+      settings.fps,
+    )
+    const fps = validation.outputFps
+    const { segments } = getTimelineSegments(parsed.scenes)
+    const ffmpegArgs = buildFfmpegArgs({
       plan,
       format: settings.format,
       quality: settings.quality,
       speed: settings.speed,
       fps,
       totalDuration,
-      outputPath,
+      outputPath: encodePath,
       overwrite: settings.overwrite,
       ...(preparedMusic ? { music: { ...music!, inputPath: preparedMusic.inputPath } } : {}),
+      narration: narration.map(({ sceneIndex, pcmPath }) => ({
+        pcmPath,
+        startTime: segments[sceneIndex]!.startTime,
+      })),
     })
-    await assertFfmpegReady(executable)
+    return {
+      preparedMusic,
+      narration,
+      narrationDurations,
+      parsed,
+      totalDuration,
+      fps,
+      totalFrames: validation.totalFrameCount,
+      pageCount: resolveConcurrency(options.concurrency, validation.totalFrameCount, plan),
+      ffmpegArgs,
+    }
+  }
+
+  let inputs: Awaited<ReturnType<typeof prepareInputs>>
+  try {
+    inputs = await prepareInputs()
   } catch (error) {
     if (mediaTempDir) await rm(mediaTempDir, { recursive: true, force: true })
     throw error
   }
+  const {
+    preparedMusic,
+    narration,
+    narrationDurations,
+    parsed,
+    totalDuration,
+    fps,
+    totalFrames,
+    pageCount,
+    ffmpegArgs,
+  } = inputs
+  const captionSidecars = captionsFor(parsed)
+
+  // Burn-in is a capture-time DOM composition flag threaded to the render
+  // page, not an encode-time ffmpeg concern: frames reaching ffmpeg already
+  // contain the captions, so no subtitles filter, libass build, or font
+  // provisioning is involved on the encoding path.
+  const shouldBurnCaptions = options.burnCaptions === true && hasCaptions
 
   let session: CaptureSession | null = null
   let ffmpeg: FFmpegProcess | null = null
@@ -457,6 +626,9 @@ export async function renderVideo(
       chromiumExecutablePath: options.chromiumExecutablePath,
       allowRemoteNetwork: options.allowRemoteNetwork ?? true,
       burnCaptions: shouldBurnCaptions,
+      localImages: await resolveLocalImages(parsed, options),
+      narrationDurations,
+      pageCount,
     })
 
     ffmpeg = startFfmpeg(executable, ffmpegArgs, {
@@ -464,30 +636,43 @@ export async function renderVideo(
     })
     encodingStarted = true
 
-    const jpegQuality = Math.round(plan.frameQuality * 100)
-    for (let frame = 0; frame < totalFrames; frame += 1) {
-      throwIfAborted(options.signal)
-      const time = Math.min(frame / fps, totalDuration)
-      await session.page.evaluate((t) => window.__mv!.seek(t), time)
-      const jpeg = await session.captureTarget.screenshot({
-        type: "jpeg",
-        quality: jpegQuality,
-        scale: "device",
-      })
-      if (jpeg.length < 4 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) {
-        throw new RenderError(
-          `Playwright returned invalid JPEG data for frame ${frame}.`,
-        )
-      }
-      await ffmpeg.writeFrame(jpeg)
-      const percent = ((frame + 1) / totalFrames) * 100
-      progress(options, {
-        phase: "capturing",
-        frame: frame + 1,
-        totalFrames,
-        percent,
-      })
-    }
+    const quality = Math.round(plan.frameQuality * 100)
+    const openSession = session
+    const encoder = ffmpeg
+    const sources = await Promise.all(
+      session.pages.map(async (page): Promise<FrameSource> => ({
+        seek: async (time) => {
+          const changed = await page.evaluate((t) => window.__mv!.seek(t), time)
+          if (options.failOnImageError) {
+            const [failure] = await openSession.imageFailures()
+            if (failure) throw new RenderError(imageFailureMessage(failure))
+          }
+          return changed
+        },
+        capture: await createPageCapture(page, {
+          selector: CAPTURE_SELECTOR,
+          quality,
+          scale: plan.captureScale,
+        }),
+      })),
+    )
+    await captureFrames({
+      sources,
+      totalFrames,
+      frameTime: (frame) => Math.min(frame / fps, totalDuration),
+      signal: options.signal,
+      writeFrame: async (jpeg, frame) => {
+        await encoder.writeFrame(jpeg)
+        progress(options, {
+          phase: "capturing",
+          frame: frame + 1,
+          totalFrames,
+          percent: ((frame + 1) / totalFrames) * 100,
+        })
+      },
+    })
+
+    const imageFailures = await session.imageFailures()
 
     progress(options, {
       phase: "encoding",
@@ -497,6 +682,11 @@ export async function renderVideo(
     })
     await ffmpeg.finish()
     encodingStarted = false
+    throwIfAborted(options.signal)
+    if (!settings.overwrite && existsSync(outputPath)) {
+      throw new UsageError(`Output already exists: ${outputPath} (use --overwrite to replace it).`)
+    }
+    await rename(encodePath, destination)
 
     if (hasCaptions) {
       await writeFile(sidecarPaths.srtPath, captionSidecars.srt, "utf8")
@@ -521,14 +711,17 @@ export async function renderVideo(
       elapsedSeconds,
       captionCount: captionSidecars.cues.length,
       captionPaths: hasCaptions ? sidecarPaths : undefined,
-      hasAudio: preparedMusic !== undefined,
+      hasAudio: preparedMusic !== undefined || narration.length > 0,
+      silentNarrationCount:
+        settings.format === "gif"
+          ? 0
+          : document.scenes.filter((scene) => scene.voice).length - narration.length,
       captionsBurnedIn: shouldBurnCaptions,
+      imageFailures,
     }
   } catch (error) {
     ffmpeg?.abort()
-    if (!outputExisted) {
-      await unlink(outputPath).catch(() => undefined)
-    }
+    await unlink(encodePath).catch(() => undefined)
     throw error
   } finally {
     if (encodingStarted) ffmpeg?.abort()
@@ -583,6 +776,7 @@ export async function renderVideoToBuffer(
       totalDuration: result.totalDuration,
       elapsedSeconds: result.elapsedSeconds,
       sizeBytes: outputStats.size,
+      imageFailures: result.imageFailures,
     }
   } finally {
     await rm(tempDir, { recursive: true, force: true })
@@ -644,7 +838,7 @@ export async function renderExactFrames(
     format: "mp4",
     fps: 30,
   })
-  const { totalDuration } = validateRenderInput({
+  const { parsed, totalDuration } = validateRenderInput({
     markdown: options.markdown,
     fps: settings.fps,
   })
@@ -674,14 +868,17 @@ export async function renderExactFrames(
       totalDuration,
       chromiumExecutablePath: options.chromiumExecutablePath,
       allowRemoteNetwork: options.allowRemoteNetwork ?? true,
+      localImages: await resolveLocalImages(parsed, options),
     })
+    const page = session.pages[0]!
+    const captureTarget = page.locator(CAPTURE_SELECTOR)
 
     const frames: RenderedFrame[] = []
     for (const requestedTime of times) {
       throwIfAborted(options.signal)
       const time = Math.min(requestedTime, totalDuration)
-      await session.page.evaluate((t) => window.__mv!.seek(t), time)
-      const png = await session.captureTarget.screenshot({
+      await page.evaluate((t) => window.__mv!.seek(t), time)
+      const png = await captureTarget.screenshot({
         type: "png",
         scale: "device",
       })
@@ -704,6 +901,7 @@ export async function renderExactFrames(
       width: plan.width,
       height: plan.height,
       totalDuration,
+      imageFailures: await session.imageFailures(),
       elapsedSeconds: (performance.now() - started) / 1000,
     }
   } finally {

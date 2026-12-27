@@ -41,7 +41,7 @@ export const PROJECTS_READ_RATE_LIMIT: RateLimitPolicy = {
 
 /**
  * Write policy for project creation: POST /api/projects. Each accepted write
- * stores up to 1 MiB with a 7-day TTL, so writes get a much tighter budget
+ * stores up to 1 MiB for months, so writes get a much tighter budget
  * than reads — without one, a single IP could fill a small storage plan
  * within minutes. The read and write policies use separate prefixes so their
  * counters never interfere. Writes depend on the same storage backend as rate

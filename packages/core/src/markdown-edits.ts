@@ -92,6 +92,7 @@ const SCENE_SCOPED_DIRECTIVES = new Set<string>([
   "duration",
   "background",
   "chapter",
+  "voice",
   "locale",
   "image",
   "emoji",
@@ -694,12 +695,16 @@ function serializePositionalValue(
   normalizedValue: string
 ): { ok: true; value: string } | { ok: false; reason: string } {
   // Background is rest-of-line CSS/gradient syntax; quoting would become part
-  // of the rendered value. Chapter titles, conversely, require quotes in the
-  // parser's grammar even when they are one word.
+  // of the rendered value. Chapter titles and narration, conversely, require quotes
+  // in the parser's grammar even when they are one word.
   if (directiveName === "background") return { ok: true, value: normalizedValue };
-  if (directiveName === "chapter" && schema.name === "title") {
+  if (
+    (directiveName === "chapter" && schema.name === "title") ||
+    (directiveName === "voice" && schema.name === "text")
+  ) {
     if (normalizedValue.includes('"')) {
-      return { ok: false, reason: "Chapter titles cannot contain double quotes" };
+      const label = directiveName === "chapter" ? "Chapter titles" : "Narration";
+      return { ok: false, reason: `${label} cannot contain double quotes` };
     }
     return { ok: true, value: `"${normalizedValue}"` };
   }
@@ -1152,7 +1157,7 @@ function applyPositionalEdit(
     // For single-line scene metadata, removing the required positional value is
     // exactly removing the directive itself. Content-bearing positional
     // directives (notably diff/callout/emoji) are not safe to auto-strip.
-    if (!["duration", "background", "transition", "chapter", "locale"].includes(directive.name)) {
+    if (!["duration", "background", "transition", "chapter", "voice", "locale"].includes(directive.name)) {
       return failure(`${directive.name} ${positional.name} is required and cannot be removed`);
     }
   }

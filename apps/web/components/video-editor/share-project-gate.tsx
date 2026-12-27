@@ -11,7 +11,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@components/ui/dialog"
-import { useVideoStore } from "@/lib/use-video-store"
 import { DEFAULT_MARKDOWN } from "@/lib/default-markdown"
 
 const VIDEO_STORE_STORAGE_KEY = "markdown-video-storage"
@@ -19,12 +18,8 @@ const PREVIEW_CHARACTER_LIMIT = 700
 
 type GateDecision = "checking" | "pending" | "accepted" | "declined"
 
-type PersistedStorage = NonNullable<ReturnType<typeof useVideoStore.persist.getOptions>["storage"]>
-type PersistedStorageValue = Parameters<PersistedStorage["setItem"]>[1]
-
 interface ShareProjectGateProps {
   initialMarkdown: string
-  isEmbed?: boolean
 }
 
 function readSavedMarkdown(): string | null {
@@ -48,20 +43,6 @@ function readSavedMarkdown(): string | null {
   }
 }
 
-function createMemoryPersistStorage(): PersistedStorage {
-  const values = new Map<string, PersistedStorageValue>()
-
-  return {
-    getItem: (name) => values.get(name) ?? null,
-    setItem: (name, value) => {
-      values.set(name, value)
-    },
-    removeItem: (name) => {
-      values.delete(name)
-    },
-  }
-}
-
 function summarizeMarkdown(markdown: string): { lines: number; characters: number } {
   return {
     lines: markdown.length === 0 ? 0 : markdown.split(/\r?\n/).length,
@@ -80,35 +61,11 @@ export function isUntouchedDefaultMarkdown(markdown: string): boolean {
   return markdown.trimEnd() === DEFAULT_MARKDOWN.trimEnd()
 }
 
-export function ShareProjectGate({ initialMarkdown, isEmbed = false }: ShareProjectGateProps) {
+export function ShareProjectGate({ initialMarkdown }: ShareProjectGateProps) {
   const [decision, setDecision] = useState<GateDecision>("checking")
   const [savedMarkdown, setSavedMarkdown] = useState<string | null>(null)
 
   useEffect(() => {
-    if (isEmbed) {
-      // Embeds cannot show a meaningful confirmation prompt inside their small
-      // iframe. Instead, point zustand persistence at memory for this page so
-      // playback state never overwrites the visitor's saved local project.
-      const persistApi = useVideoStore.persist
-      if (!persistApi) {
-        // Persistence is already unavailable (for example in a storage-restricted
-        // browser context), so the embed cannot overwrite local storage.
-        setDecision("accepted")
-        return
-      }
-
-      const originalStorage = persistApi.getOptions().storage
-      const memoryStorage = createMemoryPersistStorage()
-      persistApi.setOptions({ storage: memoryStorage })
-      setDecision("accepted")
-
-      return () => {
-        if (originalStorage) {
-          useVideoStore.persist?.setOptions({ storage: originalStorage })
-        }
-      }
-    }
-
     const localMarkdown = readSavedMarkdown()
     setSavedMarkdown(localMarkdown)
 
@@ -121,7 +78,7 @@ export function ShareProjectGate({ initialMarkdown, isEmbed = false }: ShareProj
     } else {
       setDecision("pending")
     }
-  }, [initialMarkdown, isEmbed])
+  }, [initialMarkdown])
 
   const acceptSharedProject = useCallback(() => {
     setDecision("accepted")
@@ -151,11 +108,11 @@ export function ShareProjectGate({ initialMarkdown, isEmbed = false }: ShareProj
   }
 
   if (decision === "accepted") {
-    return <VideoEditor initialMarkdown={initialMarkdown} isEmbed={isEmbed} />
+    return <VideoEditor initialMarkdown={initialMarkdown} />
   }
 
   if (decision === "declined") {
-    return <VideoEditor isEmbed={isEmbed} />
+    return <VideoEditor />
   }
 
   return (

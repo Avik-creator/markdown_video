@@ -7,6 +7,7 @@ import { Input } from "@components/ui/input"
 import { Label } from "@components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@components/ui/tabs"
 import { AlertCircle, Copy, Check, Link, Code, Share2 } from "lucide-react"
+import { toEmbedUrl } from "@/lib/embed-url"
 import { useVideoStore } from "@/lib/use-video-store"
 import {
   buildInlineShareLink,
@@ -108,6 +109,7 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
   const [canNativeShare, setCanNativeShare] = useState(false)
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const markdown = useVideoStore((state) => state.markdown)
+  const aspectRatio = useVideoStore((state) => state.aspectRatio)
 
   const embedSizes = {
     small: { width: 560, height: 315 },
@@ -174,7 +176,7 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
 
   const getEmbedCode = (width: number, height: number) => {
     if (!shareLink) return ""
-    return `<iframe src="${shareLink}&embed=true" width="${width}" height="${height}" frameborder="0" allow="autoplay; fullscreen" allowfullscreen></iframe>`
+    return `<iframe src="${toEmbedUrl(shareLink, aspectRatio)}" width="${width}" height="${height}" frameborder="0" allow="autoplay; fullscreen" allowfullscreen></iframe>`
   }
 
   const flashCopied = (type: string) => {
@@ -296,7 +298,7 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
 
             <div className="bg-surface dark:bg-surface rounded-lg p-4 text-sm text-muted-foreground dark:text-muted-foreground">
               <p>
-                Smaller projects are encoded directly in the link. Larger projects use temporary storage and expire after 7 days.
+                Smaller projects are encoded directly in the link. Larger projects are stored until nobody has opened them for 90 days.
               </p>
             </div>
           </TabsContent>
@@ -369,7 +371,7 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
                 >
                   {shareLink ? (
                     <iframe
-                      src={`${shareLink}&embed=true`}
+                      src={toEmbedUrl(shareLink, aspectRatio)}
                       className="border-0 absolute inset-0"
                       style={{
                         width: '100%',

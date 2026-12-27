@@ -34,6 +34,7 @@ require_env MV_FPS
 
 overwrite="$(boolean_value MV_OVERWRITE)"
 allow_remote_network="$(boolean_value MV_ALLOW_REMOTE_NETWORK)"
+strict="$(boolean_value MV_STRICT)"
 workspace_input="${GITHUB_WORKSPACE:-$PWD}"
 workspace="$(cd "$workspace_input" && pwd -P)"
 
@@ -103,6 +104,9 @@ if [[ "$overwrite" == "true" ]]; then
 fi
 if [[ "$allow_remote_network" == "false" ]]; then
   command+=(--deny-remote-network)
+fi
+if [[ "$strict" == "true" ]]; then
+  command+=(--strict)
 fi
 
 # The workspace remains the CLI cwd, so the canonical CLI path safety checks

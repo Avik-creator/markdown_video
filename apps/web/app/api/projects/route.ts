@@ -6,20 +6,10 @@ import {
   enforceProjectWriteRateLimit,
   type RateLimitRequestLike,
 } from "@/lib/rate-limit";
-import {
-  parseProjectJson,
-  parseProjectMarkdown,
-  serializeProjectMarkdown,
-} from "@/lib/project-storage";
-import {
-  KV_CONFIGURATION_MESSAGE,
-  isKvConfigured,
-  kvGet,
-  kvSet,
-} from "@/lib/kv";
+import { KV_CONFIGURATION_MESSAGE, isKvConfigured } from "@/lib/kv";
+import { openProject, saveProject } from "@/lib/projects";
 
 const MAX_PROJECT_BODY_BYTES = 1024 * 1024; // 1 MiB
-const PROJECT_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 const RETRY_AFTER_SECONDS = "30";
 
 const createProjectSchema = z.object({
@@ -158,18 +148,9 @@ export async function POST(request: NextRequest) {
 
   // Generate a unique project ID
   const projectId = randomBytes(8).toString("base64url");
-  const key = `project:${projectId}`;
 
   try {
-    // Store with 7 day expiration. The markdown is wrapped in a versioned
-    // object so the storage round-trip is type-safe even when the document is
-    // valid JSON itself (e.g. the entire markdown is `42` or `true`); see
-    // lib/project-storage.
-    await kvSet(
-      key,
-      JSON.stringify(serializeProjectMarkdown(parsedBody.data.markdown)),
-      PROJECT_TTL_SECONDS
-    );
+    await saveProject(projectId, parsedBody.data.markdown);
   } catch (error) {
     console.error("Error storing project:", error);
     return storageOperationUnavailableResponse();
@@ -199,23 +180,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Invalid project ID" }, { status: 400 });
   }
 
-  const key = `project:${parsedProjectId.data}`;
-
-  // The facade returns plain strings on every backend; parseProjectJson
-  // recovers the versioned wrapper object from canonical JSON while passing
-  // legacy plain-string and scalar-shaped entries through in the shapes
-  // parseProjectMarkdown normalizes into markdown or null.
-  let rawValue: string | null;
+  let markdown: string | null;
   try {
-    rawValue = await kvGet(key);
+    markdown = await openProject(parsedProjectId.data);
   } catch (error) {
     console.error("Error retrieving project from storage:", error);
     return storageOperationUnavailableResponse();
   }
-
-  const markdown = rawValue === null
-    ? null
-    : parseProjectMarkdown(parseProjectJson(rawValue));
   if (markdown === null) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }

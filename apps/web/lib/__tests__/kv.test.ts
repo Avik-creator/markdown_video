@@ -4,6 +4,7 @@ const {
   neonConstructor,
   neonQuery,
   redisGet,
+  redisExpire,
   redisSet,
   getRedis,
   isRedisConfigured,
@@ -13,6 +14,7 @@ const {
   neonConstructor: vi.fn(),
   neonQuery: vi.fn(),
   redisGet: vi.fn(),
+  redisExpire: vi.fn(),
   redisSet: vi.fn(),
   getRedis: vi.fn(),
   isRedisConfigured: vi.fn(),
@@ -64,7 +66,7 @@ describe("kv facade backend selection", () => {
     ratelimitLimit.mockReset();
     slidingWindow.mockReset();
 
-    getRedis.mockReturnValue({ get: redisGet, set: redisSet });
+    getRedis.mockReturnValue({ get: redisGet, set: redisSet, expire: redisExpire });
     isRedisConfigured.mockReturnValue(false);
     slidingWindow.mockReturnValue("sliding-window-limiter");
   });
@@ -141,7 +143,7 @@ describe("kv facade redis backend", () => {
     ratelimitLimit.mockReset();
     slidingWindow.mockReset();
 
-    getRedis.mockReturnValue({ get: redisGet, set: redisSet });
+    getRedis.mockReturnValue({ get: redisGet, set: redisSet, expire: redisExpire });
     isRedisConfigured.mockReturnValue(true);
     slidingWindow.mockReturnValue("sliding-window-limiter");
   });
@@ -185,6 +187,12 @@ describe("kv facade redis backend", () => {
       '{"v":1,"markdown":"x"}',
       { ex: 604800 }
     );
+  });
+
+  it("extends an entry with the Redis EXPIRE command", async () => {
+    const kv = await importKv();
+    await kv.kvExtend("project:abc", 60);
+    expect(redisExpire).toHaveBeenCalledWith("project:abc", 60);
   });
 
   it("runs rate limiting through the unchanged Ratelimit sliding-window path", async () => {

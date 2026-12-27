@@ -627,7 +627,7 @@ export const DIRECTIVE_SCHEMAS = [
     name: "qr",
     aliases: [],
     description: "Generates a QR code",
-    syntax: "!qr url:https://example.com [size:200] [bg:transparent]",
+    syntax: "!qr url:https://example.com [size:200] [color:#000000] [bg:#ffffff]",
     category: "content",
     examples: [
       "!qr url:https://github.com size:300 color:#000000 bg:#ffffff",
@@ -653,14 +653,14 @@ export const DIRECTIVE_SCHEMAS = [
         name: "color",
         type: "color",
         required: false,
-        default: "#ffffff",
-        description: "QR code color",
+        default: "#000000",
+        description: "QR code color. Scanners need it darker than the background.",
       },
       {
         name: "bg",
         type: "color",
         required: false,
-        default: "transparent",
+        default: "#ffffff",
         description: "Background color (maps to the rendered QR code's bgColor field)",
       },
       {
@@ -1091,6 +1091,34 @@ export const DIRECTIVE_SCHEMAS = [
         type: "color",
         required: true,
         description: "CSS color value or gradient",
+      },
+    ],
+  },
+  {
+    name: "voice",
+    aliases: ["narration", "voiceover"],
+    description:
+      "Speaks text over the scene. The scene is lengthened when the narration needs more time, music is lowered while it plays, and captions show the narration. Audio is made only by the markdown-video CLI with --voice-provider or --voice-command; the editor, embeds and hosted renders stay silent and keep the declared duration.",
+    syntax: '!voice "Narration text" [voice:alloy]',
+    category: "meta",
+    examples: [
+      '!voice "Markdown in, video out."',
+      '!voice "Install it with one command." voice:nova',
+    ],
+    positional: [
+      {
+        name: "text",
+        type: "string",
+        required: true,
+        description: "Text to speak, in double quotes",
+      },
+    ],
+    properties: [
+      {
+        name: "voice",
+        type: "string",
+        required: false,
+        description: "Voice name, as defined by the speech provider",
       },
     ],
   },

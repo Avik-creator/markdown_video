@@ -67,12 +67,16 @@ jobs:
           restore-keys: playwright-${{ runner.os }}-
       - run: pnpm --filter markdown-video exec playwright-core install chromium
         timeout-minutes: 10
+      # Keyed by runner image, because the packages must match its libraries.
+      - name: Identify runner image
+        id: image
+        run: echo "version=$(. /etc/os-release && echo "$VERSION_ID")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/markdown-video-ffmpeg
+          key: ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}
       - name: Ensure native ffmpeg/ffprobe
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
-          fi
+        run: bash action/scripts/ensure-ffmpeg.sh
         timeout-minutes: 10
       - run: pnpm --filter markdown-video test:integration
         timeout-minutes: 10

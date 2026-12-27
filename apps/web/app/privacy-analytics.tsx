@@ -1,6 +1,7 @@
 "use client";
 
 import { Analytics } from "@vercel/analytics/next";
+import { usePathname } from "next/navigation";
 import { beforeSendAnalyticsEvent } from "@/lib/analytics";
 
 /**
@@ -11,8 +12,11 @@ import { beforeSendAnalyticsEvent } from "@/lib/analytics";
  *
  * The beforeSend middleware strips the query string and hash fragment from
  * every reported URL so inline share links (?md=<full document>) can never
- * leak user markdown into analytics events.
+ * leak user markdown into analytics events. Embed pages are not reported at
+ * all: their path contains the project ID, which is enough to open the project.
  */
 export function PrivacyAnalytics() {
+  const pathname = usePathname();
+  if (pathname === "/embed" || pathname?.startsWith("/embed/")) return null;
   return <Analytics beforeSend={beforeSendAnalyticsEvent} />;
 }

@@ -13,6 +13,7 @@ import { getTimelineSegments } from "./parser/timeline.js";
 import type {
   LocalizationStrings,
   Scene,
+  SceneVoice,
 } from "./types.js";
 
 /** Delay before the first staggered text line in the scene renderer. */
@@ -49,12 +50,35 @@ export function normalizeCaptionText(content: string): string {
     .trim();
 }
 
+function narrationCues(
+  voice: SceneVoice,
+  segment: { startTime: number; endTime: number },
+  sceneIndex: number
+): CaptionCue[] {
+  const texts = normalizeCaptionText(voice.text)
+    .split(/(?<=[.!?])\s+|(?<=[。！？])/)
+    .filter(Boolean);
+  const totalLength = texts.reduce((sum, text) => sum + text.length, 0);
+  const sceneLength = segment.endTime - segment.startTime;
+  const spokenLength = Math.min(voice.duration ?? sceneLength, sceneLength);
+
+  let spoken = 0;
+  return texts.map((text) => {
+    const startTime = segment.startTime + (spoken / totalLength) * spokenLength;
+    spoken += text.length;
+    const endTime = segment.startTime + (spoken / totalLength) * spokenLength;
+    return { sceneIndex, startTime, endTime, text };
+  });
+}
+
 /**
  * Generate non-overlapping caption cues from top-level text scenes.
  *
  * Scope and timing choices:
  *
- * - only scenes whose type is `text` contribute; overlays, split children,
+ * - a scene with narration shows what is said, one sentence at a time, in
+ *   place of its on-screen text. Sentence timing is estimated from its length;
+ * - otherwise only scenes whose type is `text` contribute; overlays, split children,
  *   mockups, terminal/code/diff text, and timeline elements are deliberately
  *   out of scope for this first caption implementation;
  * - unstaggered multi-line text appears simultaneously on screen, so it is a
@@ -75,8 +99,12 @@ export function generateCaptions(
 
   source.scenes.forEach((scene, sceneIndex) => {
     const segment = segments[sceneIndex];
-    if (!segment || scene.type !== "text" || !scene.text) return;
-    if (!(segment.endTime > segment.startTime)) return;
+    if (!segment || !(segment.endTime > segment.startTime)) return;
+    if (scene.voice) {
+      cues.push(...narrationCues(scene.voice, segment, sceneIndex));
+      return;
+    }
+    if (scene.type !== "text" || !scene.text) return;
 
     const effectiveLocale = resolveEffectiveLocale({
       sceneLocale: scene.locale,

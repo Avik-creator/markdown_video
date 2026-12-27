@@ -7,8 +7,8 @@ the workspace renderer, and invokes `apps/cli/dist/cli.js`.
 
 ## Status and action location
 
-The CLI is still private to this monorepo, so this is currently a source-build
-action hosted at `action/` in this repository. GitHub supports actions in
+This is a source-build action hosted at `action/` in this repository, so it
+always renders with the CLI from the commit you pin. GitHub supports actions in
 subdirectories with this syntax:
 
 ```yaml
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: video
-        uses: Avik-creator/markdown_video/action@<pin-me>
+        uses: Avik-creator/markdown_video/action@v0.2.0
         with:
           markdown-path: release.md
           output-name: release-demo.mp4
@@ -78,6 +78,7 @@ For a manual run in a repository that does not want to mutate a release, omit
 | `locale` | empty | Optional CLI locale override such as `en`, `es`, or `pt-BR`. |
 | `overwrite` | `false` | Pass the CLI `--overwrite` flag. Accepted values are exactly `true` or `false`. |
 | `allow-remote-network` | `true` | Preserve the CLI's default image-scene semantics. Set to `false` for untrusted markdown to pass `--deny-remote-network` and permit only loopback/data/blob browser requests. |
+| `strict` | `false` | Pass the CLI `--strict` flag, so the step fails when the script has errors or an image does not load. Accepted values are exactly `true` or `false`. |
 | `upload-release-asset` | `false` | Upload the rendered file with `gh release upload --clobber`. Accepted values are exactly `true` or `false`. |
 | `release-tag` | release event tag | Tag passed to `gh release upload`. Required for manual/upload runs outside a release event. |
 | `github-token` | `${{ github.token }}` | Token interpolated only into the final upload step's `gh` child process. It is not exported during dependency installation, Chromium rendering, or ffmpeg work. |
@@ -101,7 +102,7 @@ Supported runner: Linux (`ubuntu-latest` recommended). The action:
 5. caches compiled `dist/` output by a hash of the renderer source;
 6. installs only the `markdown-video...` filtered workspace dependency closure (core, scenes, render page, and CLI), not the web app or worker;
 7. verifies that Chromium actually launches, falling back to `playwright-core install-deps chromium` only when necessary;
-8. uses system ffmpeg/ffprobe, installing Debian/Ubuntu `ffmpeg` with apt only when either binary is missing.
+8. uses system ffmpeg/ffprobe, installing Debian/Ubuntu `ffmpeg` only when either binary is missing, from packages cached by an earlier run when possible.
 
 The CLI intentionally does not vendor ffmpeg. `ffmpeg-static` can be GPL build
 depending on compilation, so this action follows the CLI README and uses the

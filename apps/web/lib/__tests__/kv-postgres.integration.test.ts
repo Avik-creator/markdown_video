@@ -121,6 +121,29 @@ describeWithPostgres("kv postgres integration", () => {
     expect(Number(after[0]!.n)).toBe(0);
   });
 
+  it("extends live entries and never revives expired ones", async () => {
+    const store = createPostgresKvStore(execute);
+    const live = uniqueKey("extend-live");
+    const expired = uniqueKey("extend-expired");
+    await store.set(live, "value", 5);
+    await execute(
+      `INSERT INTO kv_store (key, value, expires_at)
+       VALUES ($1, convert_to($2, 'UTF8'), now() - interval '1 second')`,
+      [expired, "value"]
+    );
+
+    await store.extend(live, 3600);
+    await store.extend(expired, 3600);
+
+    const [row] = await execute(
+      `SELECT extract(epoch FROM expires_at - now()) AS ttl FROM kv_store WHERE key = $1`,
+      [live]
+    );
+    expect(Number(row!.ttl)).toBeGreaterThan(3500);
+    expect(await store.get(live)).toBe("value");
+    expect(await store.get(expired)).toBeNull();
+  });
+
   it("round-trips binary mp4 payloads byte-exactly through the render-storage format", async () => {
     const store = createPostgresKvStore(execute);
     const key = uniqueKey("mp4");

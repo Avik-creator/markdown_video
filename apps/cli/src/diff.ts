@@ -33,6 +33,7 @@ import {
   writeDiffComparisonImage,
 } from "./diff-output.js"
 import { RenderError, throwIfAborted, UsageError } from "./errors.js"
+import type { ImageLoadFailure } from "./image-warnings.js"
 import { MAX_MARKDOWN_BYTES, renderExactFrames } from "./render.js"
 import { resolveRenderSettings } from "./settings.js"
 
@@ -51,6 +52,11 @@ export interface DiffDocumentsOptions {
   chromiumExecutablePath?: string | undefined
   /** See RenderVideoOptions.allowRemoteNetwork in render.ts. */
   allowRemoteNetwork?: boolean | undefined
+  /** Folders that relative image paths resolve against. Default to cwd. */
+  oldBaseDir?: string | undefined
+  newBaseDir?: string | undefined
+  /** See RenderVideoOptions.allowLocalImages in render.ts. */
+  allowLocalImages?: boolean | undefined
   samplesPerScene?: number | undefined
   unchangedThresholdPercent?: number | undefined
   modifiedOutlierPercent?: number | undefined
@@ -65,6 +71,8 @@ export interface DiffDocumentsResult {
   /** 0 when verdict is pass, 3 when unexpected visual changes were found. */
   exitCode: 0 | typeof DIFF_UNEXPECTED_CHANGES_EXIT_CODE
   comparisonImagePaths: string[]
+  /** Images missing from the compared frames of either document, by source. */
+  imageFailures: ImageLoadFailure[]
 }
 
 function validatePercentThreshold(value: number, optionName: string) {
@@ -208,6 +216,9 @@ export async function diffDocuments(
     oldCapture = await renderExactFrames({
       markdown: options.oldMarkdown,
       times: samplePlan.oldTimes,
+      cwd: options.cwd,
+      markdownBaseDir: options.oldBaseDir,
+      allowLocalImages: options.allowLocalImages,
       resolution: settings.resolution,
       aspectRatio: settings.aspectRatio,
       locale: settings.locale,
@@ -219,6 +230,9 @@ export async function diffDocuments(
     newCapture = await renderExactFrames({
       markdown: options.newMarkdown,
       times: samplePlan.newTimes,
+      cwd: options.cwd,
+      markdownBaseDir: options.newBaseDir,
+      allowLocalImages: options.allowLocalImages,
       resolution: settings.resolution,
       aspectRatio: settings.aspectRatio,
       locale: settings.locale,
@@ -400,5 +414,13 @@ export async function diffDocuments(
     report,
     exitCode: unexpectedScenes === 0 ? 0 : DIFF_UNEXPECTED_CHANGES_EXIT_CODE,
     comparisonImagePaths,
+    imageFailures: [
+      ...new Map(
+        [
+          ...(oldCapture?.imageFailures ?? []),
+          ...(newCapture?.imageFailures ?? []),
+        ].map((failure) => [failure.src, failure]),
+      ).values(),
+    ],
   }
 }

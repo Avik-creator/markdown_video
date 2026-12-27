@@ -8,7 +8,7 @@ This document is for the package owner/maintainer. Normal contributors never nee
 
 - tsup bundles `@markdown-video/core` into the executable/library JavaScript and generates self-contained declarations;
 - `scripts/embed-render-page.mjs` copies the Vite render host, all 80 SHA-256-verified WOFF2 fonts, font provenance, and the OFL license into `dist/render-page`;
-- `scripts/prepare-publish.mjs` creates `apps/cli/.npm-publish` with a sanitized manifest containing no workspace protocols, no devDependencies, and only the `playwright-core` runtime dependency;
+- `scripts/prepare-publish.mjs` creates `apps/cli/.npm-publish` with a sanitized manifest containing no workspace protocols, no devDependencies, and only the runtime dependencies;
 - ffmpeg is an external system dependency by design. Chromium is downloaded into the user's Playwright cache by `markdown-video install-browser`, not packed into npm.
 
 ## One-time first publish
@@ -48,7 +48,7 @@ The release workflow uses Node 24 and npm 11.21.3, satisfying npm's trusted-publ
 1. Update `apps/cli/package.json` to the next semver version and commit it. npm versions are immutable.
 2. Ensure the CLI readme/changelog-worthy behavior is current.
 3. Create the GitHub Release whose tag/commit contains that exact version. Publishing the release triggers `.github/workflows/publish-cli.yml`.
-4. The workflow installs, audits production dependencies, builds the dependency closure, runs CLI unit tests, stages the artifact, prints `npm pack --dry-run`, then runs `npm publish --provenance`.
+4. The workflow installs, audits production dependencies, builds the dependency closure, runs CLI unit and rendering tests (including 1440p and 4K), stages the artifact, prints `npm pack --dry-run`, then runs `npm publish --provenance`.
 5. Verify the result:
 
    ```sh

@@ -46,6 +46,7 @@ export type {
   Scene,
   LocalizationStrings,
   MusicTrack,
+  SceneVoice,
   ExportSettings,
   VideoProject,
   TimelineSegment,
@@ -217,6 +218,9 @@ export type {
   ShareMarkdownDecodeResult,
 } from "./share-link.js";
 
+// Media referenced by a parsed document.
+export { collectImageSources } from "./image-sources.js";
+
 // Logical scene-composition geometry.
 export {
   SCENE_ASPECT_RATIO_DIMENSIONS,
@@ -248,3 +252,6 @@ export type {
   ExportValidationInput,
   ExportValidationResult,
 } from "./render-plan.js";
+
+// Narration timing shared by the CLI and the page it captures.
+export { applyNarrationDurations, NARRATION_TAIL_SECONDS } from "./narration.js";

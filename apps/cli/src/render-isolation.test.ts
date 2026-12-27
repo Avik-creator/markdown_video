@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -48,5 +48,26 @@ Hi
       overwrite: true,
       allowRemoteNetwork: false,
     })).rejects.toThrow("network/file isolated")
+  }, 10_000)
+})
+
+describe("order of checks", () => {
+  it("rejects missing music before paying for speech", async () => {
+    const dir = temp()
+    const spoken = path.join(dir, "spoken")
+    await expect(renderVideo({
+      markdown: `!music missing.wav
+!scene
+!duration 1
+!voice "Hello"
+!text
+Hi
+`,
+      outputPath: "out.mp4",
+      cwd: dir,
+      narration: { command: `touch "${spoken}"` },
+      voiceCacheDir: path.join(dir, "voice"),
+    })).rejects.toThrow("Music file not found")
+    expect(existsSync(spoken)).toBe(false)
   }, 10_000)
 })

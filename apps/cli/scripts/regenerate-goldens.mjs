@@ -11,10 +11,11 @@ const goldensDir = path.join(cliDir, "tests/integration/goldens")
 const tempDir = mkdtempSync(path.join(tmpdir(), "mv-goldens-"))
 const videoPath = path.join(tempDir, "fixture.mp4")
 
-function run(command, args) {
+function run(command, args, env = {}) {
   const result = spawnSync(command, args, {
     cwd: cliDir,
     stdio: "inherit",
+    env: { ...process.env, ...env },
     shell: false,
   })
   if (result.error) throw result.error
@@ -93,6 +94,11 @@ try {
     "1",
     path.join(goldensDir, "unicode-caption-frame-0003.png"),
   ])
+
+  // One still per scene type and transition; see tests/integration/scene-goldens.test.ts.
+  run("pnpm", ["exec", "vitest", "run", "--config", "vitest.integration.config.ts", "scene-goldens"], {
+    MV_UPDATE_GOLDENS: "1",
+  })
 
   console.log(`Regenerated golden frames in ${goldensDir}`)
 } finally {

@@ -59,7 +59,7 @@ integration("preview command integration", () => {
       height: number
       frames: Array<{ time: number; pngBase64: string }>
     }
-    expect(Object.keys(payload)).toEqual(["duration", "width", "height", "frames"])
+    expect(Object.keys(payload)).toEqual(["duration", "width", "height", "frames", "imageFailures"])
     expect(payload.duration).toBe(4)
     expect(payload.width).toBe(854)
     expect(payload.height).toBe(480)

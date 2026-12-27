@@ -3,6 +3,7 @@ import {
   renderFrames,
   renderVideoToBuffer,
   UsageError,
+  type ImageLoadFailure,
 } from "markdown-video"
 
 import { normalizePreviewTimes } from "./preview-times.js"
@@ -23,6 +24,7 @@ export interface PreviewRenderOutput {
     time: number
     pngBase64: string
   }>
+  imageFailures?: ImageLoadFailure[]
 }
 
 export interface VideoRenderOutput {
@@ -34,6 +36,7 @@ export interface VideoRenderOutput {
   totalFrames: number
   sizeBytes: number
   elapsedSeconds: number
+  imageFailures?: ImageLoadFailure[]
 }
 
 function totalMarkdownDuration(markdown: string) {
@@ -89,6 +92,7 @@ export async function renderPreviewJob(
       time: frame.time,
       pngBase64: frame.png.toString("base64"),
     })),
+    imageFailures: result.imageFailures,
   }
 }
 
@@ -109,6 +113,8 @@ export async function renderVideoJob(
     aspectRatio: options.aspectRatio,
     locale: options.locale,
     allowRemoteNetwork: false,
+    // The worker already limits parallel jobs; keep each one to a single page.
+    concurrency: 1,
     maxOutputBytes: MAX_RENDER_VIDEO_BYTES,
     signal,
   })
@@ -122,5 +128,6 @@ export async function renderVideoJob(
     totalFrames: result.totalFrames,
     sizeBytes: result.sizeBytes,
     elapsedSeconds: result.elapsedSeconds,
+    imageFailures: result.imageFailures,
   }
 }

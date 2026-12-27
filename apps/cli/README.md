@@ -130,16 +130,32 @@ markdown-video --markdown "<markdown>" --output <output.mp4>
 | `--aspect-ratio <ratio>` | Project aspect ratio: `16:9` (default), `9:16`, `1:1`, or `4:3`. Ignored by `reels`/`shorts`, which force 9:16. |
 | `--locale <code>` | Locale override such as `en`, `es`, or `pt-BR` for localized scene strings and captions. |
 | `--fps <number>` | Output frames per second. Rounded and clamped to 1-60; default 30. GIF output is additionally capped at 10fps. |
+| `--concurrency <n>` | Browser pages capturing at once, `1` to `8`. Default: up to 4, depending on CPU cores and memory. Does not change the output. |
 | `--overwrite` | Replace an existing output and caption sidecars. Without it, existing files are protected. |
 | `--allow-outside-cwd` | Permit output outside the current working directory. By default output must remain inside cwd. |
 | `--deny-remote-network` | Block non-loopback browser requests. Use for untrusted markdown; `data:`/`blob:` images still work. |
 | `--burn-captions` | Composite generated captions into the DOM before capture, so no ffmpeg subtitles filter or libass build is needed. |
+| `--voice-provider <name>` | Speak `!voice` text with `openai`. See [Voiceover](#voiceover). |
+| `--voice-command <cmd>` | Speak `!voice` text with a shell command. |
+| `--json` | Print one JSON object to stdout after rendering: `{output,format,width,height,fps,totalFrames,duration,elapsedSeconds,imageFailures}`. |
+| `--strict` | Exit with code 1 instead of rendering when the script has errors, or when an image does not load. |
 | `--ffmpeg <path>` | ffmpeg executable. Default: `FFMPEG_BIN`, then `ffmpeg` on PATH. |
 | `--chromium <path>` | Chrome/Chromium executable. Default: Playwright-managed Chromium. |
 | `-v, --version` | Print the package version. |
 | `-h, --help` | Print help. |
 
 Input and output paths must be different files. MP4 output is H.264/yuv420p in an `.mp4` container. If present, music is encoded as AAC at 128 kbps. GIF output uses palette generation and Bayer dithering and loops forever.
+
+Before rendering, script problems are printed to stderr as `file.md:3: error: ...`. They do not stop the render unless `--strict` is passed, because the parser always falls back to something it can draw.
+
+### `markdown-video validate`
+
+```text
+markdown-video validate <input.md> [--json]
+markdown-video validate - [--json]                           # read stdin
+```
+
+Checks a script with the same validation the editor and MCP server use, without starting Chromium or ffmpeg. `--json` prints one object: `{valid,errors:[{line,severity,message,suggestion}],warnings:[...]}`. The exit status is `0` when there are no errors, `1` when the script has errors, and `2` for usage errors.
 
 ### `markdown-video preview`
 
@@ -158,10 +174,10 @@ Choose exactly one output mode:
 
 | Option | Meaning |
 | --- | --- |
-| `--json` | Print exactly one JSON object to stdout: `{duration,width,height,frames:[{time,pngBase64}]}`. No extra stdout text is emitted; diagnostics use stderr. |
+| `--json` | Print exactly one JSON object to stdout: `{duration,width,height,frames:[{time,pngBase64}],imageFailures:[{src,reason}]}`. No extra stdout text is emitted; diagnostics use stderr. |
 | `--output-dir <dir>` | Write numbered files such as `frame-001-t0.000s.png`. Existing files are protected unless `--overwrite` is passed. |
 
-Relevant render flags are supported: `--resolution` (`480p` through `4k`; default `1080p`), `--aspect-ratio` (`16:9`, `9:16`, `1:1`, `4:3`), `--locale`, `--deny-remote-network`, and `--chromium`. Encoding-specific flags such as `--quality`, `--speed`, `--fps`, `--format`, and `--burn-captions` do not apply because direct PNG capture invokes no video encoder. `--output-dir` is confined to the current working directory unless `--allow-outside-cwd` is explicit.
+Relevant render flags are supported: `--resolution` (`480p` through `4k`; default `1080p`), `--aspect-ratio` (`16:9`, `9:16`, `1:1`, `4:3`), `--locale`, `--deny-remote-network`, `--strict`, and `--chromium`. Encoding-specific flags such as `--quality`, `--speed`, `--fps`, `--format`, and `--burn-captions` do not apply because direct PNG capture invokes no video encoder. `--output-dir` is confined to the current working directory unless `--allow-outside-cwd` is explicit.
 
 ### `markdown-video diff`
 
@@ -355,11 +371,21 @@ used by the render worker: `data:` and `blob:` images still work, but remote
 URLs render as blocked/broken images instead of giving the document network
 egress.
 
-Markdown-relative image paths are not currently resolved to files beside the
-input markdown: the render page is a host application, so `./image.png` is
-interpreted as a host-relative URL rather than a document-relative filesystem
-path. Use HTTPS/data images, host-static URLs, or render through a host that
-explicitly provides document media resolution.
+Each frame waits for its images to load and decode, for up to 15 seconds per
+image. Capture then goes on without an image that failed or timed out, and
+`render`, `preview` and `diff` print a warning naming it on stderr. The exit
+code does not change unless `--strict` is passed. The programmatic API returns the same list as
+`imageFailures`.
+
+Animated GIF, WebP and AVIF images show their first frame, so that a script
+always renders to the same video.
+
+Relative image paths such as `./screenshot.png` resolve against the markdown
+file's folder (or cwd for stdin/`--markdown`). The file must be a PNG, JPEG,
+GIF, WebP, AVIF or SVG inside that folder or the working directory; symlinks
+that lead elsewhere are refused. `--deny-remote-network` does not affect local
+images. In the programmatic API they are off until you pass
+`allowLocalImages: true`, so a service does not expose its files by accident.
 
 ## Music
 
@@ -382,11 +408,51 @@ size: xl
 - Remote music must be HTTPS. The CLI downloads it itself with redirect, credential, address, and size validation; Chromium never fetches it.
 - GIF output ignores music because GIF cannot carry audio.
 
+## Voiceover
+
+`!voice` speaks over a scene:
+
+```markdown
+!scene
+!duration 2
+!voice "Install it with one command." voice:nova
+!text
+npm install -g markdown-video
+```
+
+```sh
+# OpenAI; reads OPENAI_API_KEY, and optionally OPENAI_BASE_URL and OPENAI_TTS_MODEL
+markdown-video render video.md -o video.mp4 --voice-provider openai
+
+# Any other program: text on stdin, audio file to $MV_VOICE_OUTPUT, voice in $MV_VOICE_NAME
+markdown-video render video.md -o video.mp4 \
+  --voice-command 'say -f - -o "$MV_VOICE_OUTPUT" --data-format=LEI16@22050'
+```
+
+- A scene lasts as long as its narration needs, or its `!duration` if that is longer.
+- Music gets quieter while someone speaks.
+- Captions show the narration, one sentence at a time, in place of on-screen text.
+- Audio is kept in `~/.cache/markdown-video/voice` (or `MARKDOWN_VIDEO_VOICE_CACHE`), so rendering again gives the same audio and costs nothing. Changing the text, voice, provider or command makes new audio.
+- Nothing is spoken unless you pass one of the options. The render then warns and keeps the declared durations, and so do `preview`, `diff`, GIF output, the editor and hosted renders.
+
 ## Captions
 
-Top-level `!text` scenes automatically produce `<output-stem>.srt` and `<output-stem>.vtt` beside the video. Cue timing uses the same scene timeline math as rendering, including staggered line reveal times. Existing sidecars are protected unless `--overwrite` is passed.
+Top-level `!text` scenes and `!voice` narration automatically produce `<output-stem>.srt` and `<output-stem>.vtt` beside the video. Cue timing uses the same scene timeline math as rendering, including staggered line reveal times. Existing sidecars are protected unless `--overwrite` is passed.
 
 `--burn-captions` additionally renders captions in the browser inside the captured scene. Burn-in therefore uses the bundled web fonts, matches sidecar timing exactly, handles non-Latin text with the same font coverage as scenes, and does not require libass, fontconfig provisioning, or ffmpeg's `subtitles` filter.
+
+## Performance
+
+Time for a whole render at 30 fps on an Apple M1 with 8 GB of memory:
+
+| Script | Resolution | 0.1.0 | 0.2.0 |
+| --- | --- | ---: | ---: |
+| `examples/release.video.md` (6 s) | 1080p | 15.1 s | 2.4 s |
+| `examples/release.video.md` (6 s) | 4K | 19.2 s | 4.4 s |
+| `examples/launch.video.md` (27 s) | 1080p | 57.3 s | 6.1 s |
+| `examples/launch.video.md` (27 s) | 4K | not measured | 16.2 s |
+
+`release` is the median of three runs, `launch` a single run. Scripts with long still moments gain the most, because unchanged frames are reused. Measure your own with `pnpm --filter markdown-video benchmark --input <script>` in a repository checkout.
 
 ## Network and path safety
 

@@ -374,6 +374,7 @@ describe("MCP route", () => {
         time,
         pngBase64: Buffer.from(`png-${time}`).toString("base64"),
       })),
+      imageFailures: [{ src: "https://example.com/blocked.png", reason: "failed" }],
     });
 
     const { body } = await rpc("tools/call", {
@@ -383,6 +384,7 @@ describe("MCP route", () => {
 
     expect(body.result.isError).not.toBe(true);
     expect(body.result.content[0].text).toContain("Rendered 3 preview frame");
+    expect(body.result.content[0].text).toContain("https://example.com/blocked.png");
     expect(body.result.content.slice(1)).toEqual(
       [0, 1, 2].map((time) => ({
         type: "image",
@@ -402,6 +404,7 @@ describe("MCP route", () => {
       fps: 12,
       totalFrames: 12,
       sizeBytes: 3,
+      imageFailures: [],
     });
     storeRenderVideo.mockResolvedValueOnce({
       id: "a".repeat(32),
@@ -418,7 +421,7 @@ describe("MCP route", () => {
     const { body } = await rpc("tools/call", {
       name: "render_video",
       arguments: {
-        markdown: "!scene\n!duration 1\n!text\nHello",
+        markdown: '!scene\n!duration 1\n!voice "Hello"\n!text\nHello',
         options: { resolution: "480p", fps: 12 },
       },
     });
@@ -431,6 +434,7 @@ describe("MCP route", () => {
       height: 480,
       sizeBytes: 3,
     });
+    expect(body.result.content[0].text).toContain("!voice narration is silent here");
     expect(body.result.structuredContent.url).toContain(`/api/renders/${"a".repeat(32)}`);
     expect(storeRenderVideo).toHaveBeenCalledWith(
       expect.objectContaining({ duration: 1, width: 854, fps: 12 })

@@ -73,7 +73,6 @@ describe("ShareProjectGate", () => {
 
     expect(videoEditorProps.current).toEqual({
       initialMarkdown: SHARED_MARKDOWN,
-      isEmbed: false,
     });
     expect(document.body.textContent).not.toContain("Open shared project?");
   });
@@ -85,7 +84,6 @@ describe("ShareProjectGate", () => {
 
     expect(videoEditorProps.current).toEqual({
       initialMarkdown: SHARED_MARKDOWN,
-      isEmbed: false,
     });
     expect(document.body.textContent).not.toContain("Open shared project?");
   });

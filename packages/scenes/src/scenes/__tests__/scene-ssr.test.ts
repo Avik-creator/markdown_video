@@ -11,7 +11,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Scene } from "@markdown-video/core";
 import { parseMarkdown } from "@markdown-video/core";
+import { ChartScene } from "../ChartScene.js";
 import { CodeScene } from "../CodeScene.js";
+import { QRScene } from "../QRScene.js";
 import { TextScene } from "../TextScene.js";
 import { CountdownScene } from "../CountdownScene.js";
 import { ProgressScene } from "../ProgressScene.js";
@@ -480,5 +482,70 @@ Beta
       createElement(SplitScene, { scene: layoutScene, sceneTime: 0.77 })
     );
     expect(a).toBe(b);
+  });
+});
+
+describe("ChartScene line and pie markup", () => {
+  const renderChart = (chart: Scene["chart"], sceneTime: number) =>
+    renderToStaticMarkup(
+      createElement(ChartScene, { scene: scene({ type: "chart", chart }), sceneTime })
+    );
+  const line: Scene["chart"] = {
+    type: "line",
+    data: [
+      { label: "Jan", value: 10 },
+      { label: "Feb", value: -5 },
+      { label: "Mar", value: 20 },
+    ],
+  };
+
+  it("draws the whole line at once with animate:false", () => {
+    expect(renderChart({ ...line!, animate: true }, 0.4)).toContain('stroke-dashoffset="0.5"');
+    expect(renderChart({ ...line!, animate: false }, 0.4)).toContain('stroke-dashoffset="0"');
+  });
+
+  it("names line chart points in the legend when labels do not fit", () => {
+    const label = "North America enterprise subscriptions";
+    const html = renderChart({ ...line!, data: [{ label, value: 1 }, { label: "EU", value: 2 }] }, 2);
+    expect(html).not.toContain(`>${label}</text>`);
+    expect(html).toContain(label);
+  });
+
+  it("draws a line chart with one labelled point per item", () => {
+    const html = renderChart(line, 2);
+    const points = html.match(/<polyline points="([^"]+)"/)?.[1]?.split(" ");
+    expect(points).toHaveLength(3);
+    const heights = points!.map((point) => Number(point.split(",")[1]));
+    expect(heights[2]).toBeLessThan(heights[0]!);
+    expect(heights[0]).toBeLessThan(heights[1]!);
+    expect(html).toContain("Feb");
+    expect(html).toContain('stroke-dashoffset="0"');
+  });
+
+  it("reveals the line as scene time passes", () => {
+    expect(renderChart(line, 0.4)).toContain('stroke-dashoffset="0.5"');
+  });
+
+  it("handles single-point and all-zero lines", () => {
+    expect(renderChart({ type: "line", data: [{ label: "Only", value: 3 }] }, 2)).toContain("<circle");
+    expect(renderChart({ type: "line", data: [{ label: "A", value: 0 }, { label: "B", value: 0 }] }, 2)).not.toContain("NaN");
+  });
+
+  it("draws a pie with a single slice as a full circle", () => {
+    const html = renderChart({ type: "pie", data: [{ label: "All", value: 5 }] }, 2);
+    const [, startX, startY, endX, endY] = html.match(/L ([\d.]+) ([\d.]+) A 40 40 0 1 1 ([\d.]+) ([\d.]+)/)!;
+    expect([endX, endY]).not.toEqual([startX, startY]);
+  });
+});
+
+describe("QRScene", () => {
+  it("says so when the text does not fit in a QR code", () => {
+    const html = renderToStaticMarkup(
+      createElement(QRScene, {
+        scene: scene({ type: "qr", qr: { url: "x".repeat(5000) } }),
+        sceneTime: 1,
+      })
+    );
+    expect(html).toContain("too long for a QR code");
   });
 });

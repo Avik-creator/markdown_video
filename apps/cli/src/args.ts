@@ -1,6 +1,8 @@
 import { parseArgs } from "node:util"
 
+import { MAX_CAPTURE_CONCURRENCY } from "./capture.js"
 import { UsageError } from "./errors.js"
+import { VOICE_PROVIDERS, type NarrationOptions } from "./narration.js"
 
 export interface DoctorCliArgs {
   ffmpegPath?: string | undefined
@@ -10,6 +12,13 @@ export interface DoctorCliArgs {
 
 export interface InstallBrowserCliArgs {
   withDeps: boolean
+  help: boolean
+}
+
+export interface ValidateCliArgs {
+  inputPath: string | null
+  markdown: string | null
+  json: boolean
   help: boolean
 }
 
@@ -25,10 +34,14 @@ export interface CliArgs {
   aspectRatio?: string | undefined
   locale?: string | undefined
   fps?: number | undefined
+  concurrency?: number | undefined
   overwrite: boolean
   allowOutsideCwd: boolean
   denyRemoteNetwork: boolean
   burnCaptions: boolean
+  narration?: NarrationOptions | undefined
+  strict: boolean
+  json: boolean
   ffmpegPath?: string | undefined
   chromiumExecutablePath?: string | undefined
   help: boolean
@@ -44,6 +57,7 @@ export interface PreviewCliArgs {
   locale?: string | undefined
   json: boolean
   outputDir: string | null
+  strict: boolean
   overwrite: boolean
   allowOutsideCwd: boolean
   denyRemoteNetwork: boolean
@@ -73,6 +87,35 @@ function stringValue(value: string | boolean | undefined) {
   return typeof value === "string" ? value : undefined
 }
 
+function parseNarrationOptions({
+  provider,
+  command,
+  denyRemoteNetwork,
+}: {
+  provider: string | undefined
+  command: string | undefined
+  denyRemoteNetwork: boolean
+}): NarrationOptions | undefined {
+  if (provider !== undefined && command !== undefined) {
+    throw new UsageError("Use either --voice-provider or --voice-command, not both.")
+  }
+  if (command !== undefined) {
+    if (!command.trim()) throw new UsageError("--voice-command must not be empty.")
+    return { command }
+  }
+  if (provider === undefined) return undefined
+  const known = VOICE_PROVIDERS.find((name) => name === provider)
+  if (!known) {
+    throw new UsageError(
+      `Unknown --voice-provider "${provider}". Expected: ${VOICE_PROVIDERS.join(", ")}.`,
+    )
+  }
+  if (denyRemoteNetwork) {
+    throw new UsageError("--voice-provider needs the network, which --deny-remote-network blocks. Use --voice-command.")
+  }
+  return { provider: known }
+}
+
 export function parseCliArgs(argv: string[]): CliArgs {
   let parsed
   try {
@@ -90,10 +133,15 @@ export function parseCliArgs(argv: string[]): CliArgs {
         "aspect-ratio": { type: "string" },
         locale: { type: "string" },
         fps: { type: "string" },
+        concurrency: { type: "string" },
         overwrite: { type: "boolean" },
         "allow-outside-cwd": { type: "boolean" },
         "deny-remote-network": { type: "boolean" },
         "burn-captions": { type: "boolean" },
+        "voice-provider": { type: "string" },
+        "voice-command": { type: "string" },
+        strict: { type: "boolean" },
+        json: { type: "boolean" },
         ffmpeg: { type: "string" },
         chromium: { type: "string" },
         help: { type: "boolean", short: "h" },
@@ -128,6 +176,17 @@ export function parseCliArgs(argv: string[]): CliArgs {
     }
   }
 
+  const concurrencyText = stringValue(parsed.values.concurrency)
+  const concurrency = concurrencyText === undefined ? undefined : Number(concurrencyText)
+  if (
+    concurrency !== undefined &&
+    (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MAX_CAPTURE_CONCURRENCY)
+  ) {
+    throw new UsageError(
+      `Invalid --concurrency value "${concurrencyText}". Expected an integer from 1 through ${MAX_CAPTURE_CONCURRENCY}.`,
+    )
+  }
+
   return {
     command: "render",
     inputPath,
@@ -140,10 +199,18 @@ export function parseCliArgs(argv: string[]): CliArgs {
     aspectRatio: stringValue(parsed.values["aspect-ratio"]),
     locale: stringValue(parsed.values.locale),
     fps,
+    concurrency,
     overwrite: parsed.values.overwrite === true,
     allowOutsideCwd: parsed.values["allow-outside-cwd"] === true,
     denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
     burnCaptions: parsed.values["burn-captions"] === true,
+    narration: parseNarrationOptions({
+      provider: stringValue(parsed.values["voice-provider"]),
+      command: stringValue(parsed.values["voice-command"]),
+      denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
+    }),
+    strict: parsed.values.strict === true,
+    json: parsed.values.json === true,
     ffmpegPath: stringValue(parsed.values.ffmpeg),
     chromiumExecutablePath: stringValue(parsed.values.chromium),
     help: parsed.values.help === true,
@@ -182,6 +249,7 @@ export function parsePreviewCliArgs(argv: string[]): PreviewCliArgs {
         locale: { type: "string" },
         json: { type: "boolean" },
         "output-dir": { type: "string" },
+        strict: { type: "boolean" },
         overwrite: { type: "boolean" },
         "allow-outside-cwd": { type: "boolean" },
         "deny-remote-network": { type: "boolean" },
@@ -212,6 +280,7 @@ export function parsePreviewCliArgs(argv: string[]): PreviewCliArgs {
     locale: stringValue(parsed.values.locale),
     json: parsed.values.json === true,
     outputDir: stringValue(parsed.values["output-dir"]) ?? null,
+    strict: parsed.values.strict === true,
     overwrite: parsed.values.overwrite === true,
     allowOutsideCwd: parsed.values["allow-outside-cwd"] === true,
     denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
@@ -296,6 +365,41 @@ export function parseDiffCliArgs(argv: string[]): DiffCliArgs {
     allowOutsideCwd: parsed.values["allow-outside-cwd"] === true,
     denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
     chromiumExecutablePath: stringValue(parsed.values.chromium),
+    help: parsed.values.help === true,
+  }
+}
+
+export function parseValidateCliArgs(argv: string[]): ValidateCliArgs {
+  let parsed
+  try {
+    parsed = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      strict: true,
+      options: {
+        markdown: { type: "string", short: "m" },
+        json: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+    })
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error))
+  }
+
+  if (parsed.positionals.length > 1) {
+    throw new UsageError(`Unexpected positional argument: ${parsed.positionals[1]}`)
+  }
+
+  const inputPath = parsed.positionals[0] ?? null
+  const markdown = stringValue(parsed.values.markdown) ?? null
+  if (inputPath && markdown !== null) {
+    throw new UsageError("Use either an input file or --markdown, not both.")
+  }
+
+  return {
+    inputPath,
+    markdown,
+    json: parsed.values.json === true,
     help: parsed.values.help === true,
   }
 }

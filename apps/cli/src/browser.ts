@@ -18,6 +18,9 @@ export const CHROMIUM_LAUNCH_ARGS = [
   "--disable-sync",
   "--hide-scrollbars",
   "--mute-audio",
+  // Show animated images as their first frame. They play by the clock, not by
+  // the video's time, so every capture page would show a different moment.
+  "--blink-settings=imageAnimationPolicy=2",
 ]
 
 export interface ChromiumCheck {

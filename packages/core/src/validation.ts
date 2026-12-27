@@ -86,7 +86,7 @@ export function validateMarkdownSyntax(markdown: string): ValidationResult {
       localizationStrings,
     } = result;
 
-    validateLocalization(lines, variables, locales, localizationStrings, scenes, errors, warnings);
+    validateMetadataDirectives(lines, variables, locales, localizationStrings, scenes, errors, warnings);
 
     // Validate scenes
     if (scenes.length === 0) {
@@ -585,12 +585,12 @@ function collectI18nKeyReferences(value: unknown, keys: Set<string>): void {
 }
 
 /**
- * Validate document/scene locale declarations, strings-block structure, and
- * key references. Locale consistency issues are warnings because partial
+ * Validate directives the scene checks do not cover: narration, document/scene
+ * locale declarations, strings-block structure, and key references. Locale consistency issues are warnings because partial
  * localization documents are valid works in progress; structurally malformed
  * lines are errors because the parser cannot use them.
  */
-function validateLocalization(
+function validateMetadataDirectives(
   lines: readonly string[],
   variables: VideoVariables,
   declaredLocales: readonly string[],
@@ -623,6 +623,25 @@ function validateLocalization(
 
     if (directive.canonicalName === "scene") {
       insideScene = true;
+      continue;
+    }
+
+    if (directive.canonicalName === "voice") {
+      if (!insideScene) {
+        warnings.push({
+          line: lineNumber,
+          message: "!voice belongs to a scene and is ignored outside one",
+          severity: "warning",
+          suggestion: "Move it below the !scene it narrates",
+        });
+      } else if (!/^"([^"]*)"/.exec(directive.args)?.[1]?.trim()) {
+        errors.push({
+          line: lineNumber,
+          message: "!voice needs the narration in double quotes",
+          severity: "error",
+          suggestion: 'Write it as !voice "What to say"',
+        });
+      }
       continue;
     }
 
@@ -1095,6 +1114,7 @@ function blockContextFor(directive: CanonicalDirectiveName): CanonicalDirectiveN
     case "duration":
     case "background":
     case "chapter":
+    case "voice":
     case "var":
     case "locale":
     case "locales":

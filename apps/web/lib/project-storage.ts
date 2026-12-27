@@ -10,7 +10,7 @@
  * markdown contains.
  *
  * Reads must still tolerate two legacy shapes left over from plain-string
- * writes (which expire within 7 days of their creation thanks to the TTL):
+ * writes:
  *
  * - plain strings, passed through unchanged, and
  * - corrupted scalars (number/boolean), converted back with String() on a

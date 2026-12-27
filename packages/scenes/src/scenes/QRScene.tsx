@@ -3,6 +3,24 @@
 import { motion, useAnimation } from "framer-motion";
 import { useEffect } from "react";
 import type { Scene } from "@markdown-video/core";
+import { encode } from "uqr";
+import { cn } from "../cn.js";
+
+/** Blank modules that scanners need around a code. */
+const QUIET_ZONE = 4;
+
+/** The code as one SVG path, or null when the text does not fit in a QR code. */
+function encodeQr(text: string) {
+  try {
+    const { data, size } = encode(text, { ecc: "M", border: QUIET_ZONE });
+    const path = data
+      .flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x} ${y}h1v1h-1z`] : [])))
+      .join("");
+    return { path, size };
+  } catch {
+    return null;
+  }
+}
 
 export function QRScene({
   scene,
@@ -41,64 +59,10 @@ export function QRScene({
 
   if (!qr) return null;
 
-  // Generate QR code using a simple SVG pattern (simplified representation)
   const size = qr.size || 200;
-  const modules = 25;
-  const cellSize = size / modules;
-
-  // Simple deterministic pattern based on URL (not a real QR code, just visual representation)
-  const generatePattern = (url: string) => {
-    const pattern: boolean[][] = [];
-    let hash = 0;
-    for (let i = 0; i < url.length; i++) {
-      hash = (hash << 5) - hash + url.charCodeAt(i);
-      hash = hash & hash;
-    }
-
-    for (let y = 0; y < modules; y++) {
-      pattern[y] = [];
-      for (let x = 0; x < modules; x++) {
-        // Finder patterns (corners)
-        const isFinderPattern =
-          (x < 7 && y < 7) ||
-          (x >= modules - 7 && y < 7) ||
-          (x < 7 && y >= modules - 7);
-
-        if (isFinderPattern) {
-          const innerX = x % 7 < 7 ? x % 7 : (modules - 1 - x) % 7;
-          const innerY = y % 7 < 7 ? y % 7 : (modules - 1 - y) % 7;
-          const normalizedX =
-            x < 7
-              ? innerX
-              : x >= modules - 7
-              ? 6 - (x - (modules - 7))
-              : innerX;
-          const normalizedY =
-            y < 7
-              ? innerY
-              : y >= modules - 7
-              ? 6 - (y - (modules - 7))
-              : innerY;
-
-          pattern[y][x] =
-            normalizedX === 0 ||
-            normalizedX === 6 ||
-            normalizedY === 0 ||
-            normalizedY === 6 ||
-            (normalizedX >= 2 &&
-              normalizedX <= 4 &&
-              normalizedY >= 2 &&
-              normalizedY <= 4);
-        } else {
-          // Data area - pseudo-random based on hash
-          pattern[y][x] = (hash * (x + 1) * (y + 1)) % 3 === 0;
-        }
-      }
-    }
-    return pattern;
-  };
-
-  const pattern = generatePattern(qr.url);
+  const color = qr.color || "#000000";
+  const code = encodeQr(qr.url);
+  const hasPanel = qr.bgColor !== "transparent";
 
   return (
     <motion.div
@@ -109,27 +73,28 @@ export function QRScene({
       transition={{ type: "spring", stiffness: 200, damping: 20 }}
     >
       <motion.div
-        className="p-4 bg-white rounded-xl shadow-xl"
+        className={cn("rounded-xl", hasPanel && "shadow-xl")}
+        style={{ backgroundColor: hasPanel ? qr.bgColor || "#ffffff" : undefined }}
         initial={{ rotateY: 90 }}
         animate={qrControls}
         transition={{ delay: 0.2, duration: 0.5 }}
       >
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-          {pattern.map((row, y) =>
-            row.map((cell, x) =>
-              cell ? (
-                <rect
-                  key={`${x}-${y}`}
-                  x={x * cellSize}
-                  y={y * cellSize}
-                  width={cellSize}
-                  height={cellSize}
-                  fill={qr.color || "#000000"}
-                />
-              ) : null
-            )
-          )}
-        </svg>
+        {code ? (
+          <svg
+            width={size}
+            height={size}
+            viewBox={`0 0 ${code.size} ${code.size}`}
+            shapeRendering="crispEdges"
+            role="img"
+            aria-label={`QR code for ${qr.url}`}
+          >
+            <path d={code.path} fill={color} />
+          </svg>
+        ) : (
+          <p style={{ color, width: size }} className="text-center text-sm">
+            This text is too long for a QR code
+          </p>
+        )}
       </motion.div>
       {qr.label && (
         <motion.p

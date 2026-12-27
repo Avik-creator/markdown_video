@@ -2,7 +2,91 @@
 
 import { motion, useAnimation } from "framer-motion";
 import { useEffect } from "react";
-import type { Scene } from "@markdown-video/core";
+import type { ChartDataItem, Scene } from "@markdown-video/core";
+
+const LINE_WIDTH = 480;
+const LINE_HEIGHT = 200;
+const LINE_MARGIN = { top: 28, right: 32, bottom: 32, left: 32 };
+const LINE_DRAW_SECONDS = 0.8;
+const LABEL_CHAR_WIDTH = 7;
+
+/** True when every label has room below its point; otherwise the legend names them. */
+function lineLabelsFit(data: ChartDataItem[]) {
+  const plotWidth = LINE_WIDTH - LINE_MARGIN.left - LINE_MARGIN.right;
+  const spacing = data.length > 1 ? plotWidth / (data.length - 1) : LINE_WIDTH;
+  const edgeRoom = data.length > 1 ? LINE_MARGIN.left * 2 : LINE_WIDTH;
+  const room = Math.min(spacing, edgeRoom);
+  return data.every((item) => item.label.length * LABEL_CHAR_WIDTH <= room);
+}
+
+function LineChart({
+  data,
+  color,
+  sceneTime,
+}: {
+  data: ChartDataItem[];
+  color: string;
+  sceneTime?: number;
+}) {
+  const progress =
+    sceneTime === undefined ? 1 : Math.min(Math.max(sceneTime / LINE_DRAW_SECONDS, 0), 1);
+  const values = data.map((item) => item.value);
+  const low = Math.min(0, ...values);
+  const high = Math.max(0, ...values);
+  const range = high - low || 1;
+  const plotWidth = LINE_WIDTH - LINE_MARGIN.left - LINE_MARGIN.right;
+  const plotHeight = LINE_HEIGHT - LINE_MARGIN.top - LINE_MARGIN.bottom;
+  const yOf = (value: number) => LINE_MARGIN.top + ((high - value) / range) * plotHeight;
+  const points = data.map((item, index) => {
+    const position = data.length > 1 ? index / (data.length - 1) : 0.5;
+    return { item, position, x: LINE_MARGIN.left + position * plotWidth, y: yOf(item.value) };
+  });
+  const lineColor = data.find((item) => item.color)?.color ?? color;
+
+  return (
+    <svg viewBox={`0 0 ${LINE_WIDTH} ${LINE_HEIGHT}`} className="w-full">
+      <line
+        x1={LINE_MARGIN.left}
+        x2={LINE_WIDTH - LINE_MARGIN.right}
+        y1={yOf(0)}
+        y2={yOf(0)}
+        stroke="rgba(255,255,255,0.15)"
+      />
+      {points.length > 1 && (
+        <polyline
+          points={points.map(({ x, y }) => `${x},${y}`).join(" ")}
+          fill="none"
+          stroke={lineColor}
+          strokeWidth={3}
+          strokeLinejoin="round"
+          pathLength={1}
+          strokeDasharray={1}
+          strokeDashoffset={1 - progress}
+        />
+      )}
+      {points.map(({ item, position, x, y }, index) => (
+        <g key={index} opacity={points.length === 1 || progress >= position ? 1 : 0}>
+          <circle cx={x} cy={y} r={5} fill={item.color ?? lineColor} />
+          <text x={x} y={y - 12} fill="#ffffff" fontSize={12} textAnchor="middle">
+            {item.value}
+          </text>
+        </g>
+      ))}
+      {lineLabelsFit(data) && points.map(({ item, x }, index) => (
+        <text
+          key={index}
+          x={x}
+          y={LINE_HEIGHT - 8}
+          fill="#9ca3af"
+          fontSize={12}
+          textAnchor="middle"
+        >
+          {item.label}
+        </text>
+      ))}
+    </svg>
+  );
+}
 
 export function ChartScene({
   scene,
@@ -101,6 +185,14 @@ export function ChartScene({
           </div>
         )}
 
+        {chart.type === "line" && (
+          <LineChart
+            data={chart.data}
+            color={colors[0]}
+            sceneTime={chart.animate === false ? undefined : sceneTime}
+          />
+        )}
+
         {(chart.type === "pie" || chart.type === "donut") && (
           <div className="flex items-center justify-center">
             <svg viewBox="0 0 100 100" className="w-64 h-64">
@@ -114,7 +206,9 @@ export function ChartScene({
                       sum + (Math.max(0, d.value) / chartTotal) * 360,
                     0
                   );
-                const angle = (item.value / chartTotal) * 360;
+                // A full circle would start and end at the same point, which
+                // SVG arcs draw as nothing.
+                const angle = Math.min((item.value / chartTotal) * 360, 359.99);
 
                 const x1 =
                   50 + 40 * Math.cos((Math.PI * (startAngle - 90)) / 180);
@@ -170,8 +264,8 @@ export function ChartScene({
           </div>
         )}
 
-        {/* Legend */}
-        <div className="flex flex-wrap justify-center gap-4 mt-6">
+        {/* Legend; line charts label their points instead when there is room */}
+        {(chart.type !== "line" || !lineLabelsFit(chart.data)) && <div className="flex flex-wrap justify-center gap-4 mt-6">
           {chart.data.map((item, index) => (
             <div key={index} className="flex items-center gap-2">
               <div
@@ -183,7 +277,7 @@ export function ChartScene({
               <span className="text-gray-400 text-sm">{item.label}</span>
             </div>
           ))}
-        </div>
+        </div>}
       </div>
     </motion.div>
   );

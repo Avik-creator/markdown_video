@@ -8,15 +8,23 @@ import {
   parseDoctorCliArgs,
   parseInstallBrowserCliArgs,
   parsePreviewCliArgs,
+  parseValidateCliArgs,
 } from "./args.js"
 import { installPlaywrightChromium } from "./browser.js"
 import { diffDocuments } from "./diff.js"
 import { formatDiffReport } from "./diff-format.js"
 import { formatDoctorReport, runDoctorChecks } from "./doctor.js"
-import { UsageError } from "./errors.js"
+import { RenderError, UsageError } from "./errors.js"
+import { formatImageWarnings, imageFailureMessage, type ImageLoadFailure } from "./image-warnings.js"
 import { resolveInputPath } from "./paths.js"
 import { writePreviewFrames } from "./preview-output.js"
-import { renderFrames, renderVideo, type RenderProgress } from "./render.js"
+import {
+  renderFrames,
+  renderVideo,
+  validateMarkdown,
+  type RenderProgress,
+} from "./render.js"
+import { checkScript, formatScriptProblems } from "./script-check.js"
 
 const require = createRequire(import.meta.url)
 
@@ -45,6 +53,7 @@ Usage:
   markdown-video --markdown "# Hello" --output hello.mp4
   markdown-video preview <input.md> --times 0,1.5,3 --json
   markdown-video diff <old.md> <new.md> [--json] [--out-dir frames]
+  markdown-video validate <input.md> [--json]
   markdown-video doctor [--ffmpeg <path>] [--chromium <path>]
   markdown-video install-browser [--with-deps]
   markdown-video --version
@@ -64,10 +73,16 @@ Render options:
       --aspect-ratio <ratio> project aspect ratio: 16:9 (default), 9:16, 1:1, 4:3
       --locale <code>        localization override used by the scene renderer
       --fps <number>         output frames per second, normalized to 1-60 (default 30)
+      --concurrency <n>      browser pages capturing at once, 1-8 (default: by CPU and memory)
       --overwrite            replace an existing output file
       --allow-outside-cwd    permit output outside the working directory
       --deny-remote-network  block all non-loopback browser network requests
       --burn-captions        burn generated captions into the video frames
+      --voice-provider <p>   speak !voice text with: openai (needs OPENAI_API_KEY)
+      --voice-command <cmd>  speak !voice text with a shell command: text on stdin,
+                             audio file to $MV_VOICE_OUTPUT, voice in $MV_VOICE_NAME
+      --json                 print one JSON object describing the result to stdout
+      --strict               fail on script errors or images that do not load
       --ffmpeg <path>        ffmpeg executable (default: FFMPEG_BIN or PATH)
       --chromium <path>      Chromium executable (default: Playwright browser)
   -v, --version              print version
@@ -100,7 +115,7 @@ Input:
 
 Output modes (choose one):
       --json                 print one JSON object to stdout:
-                             {duration,width,height,frames:[{time,pngBase64}]}
+                             {duration,width,height,frames:[{time,pngBase64}],imageFailures}
       --output-dir <dir>     write numbered lossless PNG files to a directory
 
 Preview options:
@@ -111,6 +126,7 @@ Preview options:
       --overwrite            replace existing PNG files with --output-dir
       --allow-outside-cwd    permit the output directory outside the working directory
       --deny-remote-network  block all non-loopback browser network requests
+      --strict               fail on script errors or images that do not load
       --chromium <path>      Chromium executable (default: Playwright browser)
   -h, --help                 print this help
 
@@ -155,6 +171,24 @@ Exit status:
   3  unexpected visual changes were found
   2  usage/input error
   1  renderer or dependency failure
+`
+
+const VALIDATE_HELP = `markdown-video validate — check a script without rendering it
+
+Usage:
+  markdown-video validate <input.md> [--json]
+  markdown-video validate - [--json]                           # read markdown from stdin
+  markdown-video validate --markdown "# Hello" [--json]
+
+Options:
+      --json     print one JSON object to stdout:
+                 {valid,errors:[{line,severity,message,suggestion}],warnings:[...]}
+  -h, --help     print this help
+
+Exit status:
+  0  no errors (warnings are still listed)
+  1  the script has errors
+  2  usage/input error
 `
 
 const DOCTOR_HELP = `markdown-video doctor — check renderer dependencies
@@ -220,6 +254,36 @@ function createProgressWriter() {
   }
 }
 
+function writeImageWarnings(
+  imageFailures: ImageLoadFailure[],
+  denyRemoteNetwork: boolean,
+) {
+  const warnings = formatImageWarnings(imageFailures, {
+    allowRemoteNetwork: !denyRemoteNetwork,
+  })
+  if (warnings) process.stderr.write(warnings)
+}
+
+/**
+ * Report script problems before rendering starts. They do not stop a render by
+ * default, because the parser always falls back to something it can draw.
+ */
+function reportScriptProblems(
+  markdown: string,
+  sourceName: string,
+  strict: boolean,
+) {
+  validateMarkdown(markdown)
+  const check = checkScript(markdown)
+  const report = formatScriptProblems(check, sourceName)
+  if (report) process.stderr.write(report)
+  if (strict && check.errors.length > 0) {
+    throw new RenderError(
+      `The script has ${check.errors.length} error${check.errors.length === 1 ? "" : "s"}, so nothing was rendered (--strict).`,
+    )
+  }
+}
+
 function finishProgressLine() {
   if (process.stderr.isTTY) process.stderr.write("\n")
 }
@@ -234,16 +298,27 @@ async function readMarkdownInput({
   cwd: string
 }) {
   if (inlineMarkdown !== null) {
-    return { markdown: inlineMarkdown, markdownBaseDir: cwd, resolvedInputPath: null }
+    return {
+      markdown: inlineMarkdown,
+      markdownBaseDir: cwd,
+      resolvedInputPath: null,
+      sourceName: "<script>",
+    }
   }
   if (inputPath === "-") {
-    return { markdown: await readStdin(), markdownBaseDir: cwd, resolvedInputPath: null }
+    return {
+      markdown: await readStdin(),
+      markdownBaseDir: cwd,
+      resolvedInputPath: null,
+      sourceName: "<stdin>",
+    }
   }
   const resolvedInputPath = resolveInputPath(inputPath!, cwd)
   return {
     markdown: await readFile(resolvedInputPath, "utf8"),
     markdownBaseDir: path.dirname(resolvedInputPath),
     resolvedInputPath,
+    sourceName: inputPath!,
   }
 }
 
@@ -287,17 +362,21 @@ async function runPreviewCommand(argv: string[]) {
   }
 
   const cwd = process.cwd()
-  const { markdown } = await readMarkdownInput({
+  const { markdown, markdownBaseDir, sourceName } = await readMarkdownInput({
     inputPath: args.inputPath,
     inlineMarkdown: args.markdown,
     cwd,
   })
+  reportScriptProblems(markdown, sourceName, args.strict)
   const cancellation = installCancellationHandlers()
 
   try {
     const result = await renderFrames({
       markdown,
       times: args.times,
+      cwd,
+      markdownBaseDir,
+      allowLocalImages: true,
       resolution: args.resolution,
       aspectRatio: args.aspectRatio,
       locale: args.locale ?? null,
@@ -305,6 +384,12 @@ async function runPreviewCommand(argv: string[]) {
       allowRemoteNetwork: !args.denyRemoteNetwork,
       signal: cancellation.signal,
     })
+
+    writeImageWarnings(result.imageFailures, args.denyRemoteNetwork)
+    const [imageFailure] = result.imageFailures
+    if (args.strict && imageFailure) {
+      throw new RenderError(imageFailureMessage(imageFailure))
+    }
 
     if (args.json) {
       process.stdout.write(`${JSON.stringify({
@@ -315,6 +400,7 @@ async function runPreviewCommand(argv: string[]) {
           time: frame.time,
           pngBase64: frame.png.toString("base64"),
         })),
+        imageFailures: result.imageFailures,
       })}\n`)
       return 0
     }
@@ -333,6 +419,35 @@ async function runPreviewCommand(argv: string[]) {
   } finally {
     cancellation.cleanup()
   }
+}
+
+async function runValidateCommand(argv: string[]) {
+  const args = parseValidateCliArgs(argv)
+  if (args.help) {
+    process.stdout.write(VALIDATE_HELP)
+    return 0
+  }
+  if (!args.inputPath && args.markdown === null) {
+    throw new UsageError("Missing markdown input file, stdin '-', or --markdown.")
+  }
+
+  const { markdown, sourceName } = await readMarkdownInput({
+    inputPath: args.inputPath,
+    inlineMarkdown: args.markdown,
+    cwd: process.cwd(),
+  })
+  validateMarkdown(markdown)
+  const check = checkScript(markdown)
+  const valid = check.errors.length === 0
+
+  if (args.json) {
+    process.stdout.write(`${JSON.stringify({ valid, ...check })}\n`)
+  } else {
+    const report = formatScriptProblems(check, sourceName)
+    if (report) process.stderr.write(report)
+    if (valid) process.stdout.write("Script is valid.\n")
+  }
+  return valid ? 0 : 1
 }
 
 async function runDiffCommand(argv: string[]) {
@@ -361,6 +476,9 @@ async function runDiffCommand(argv: string[]) {
       newMarkdown,
       oldPath: args.oldInputPath,
       newPath: args.newInputPath,
+      oldBaseDir: path.dirname(resolvedOldInputPath),
+      newBaseDir: path.dirname(resolvedNewInputPath),
+      allowLocalImages: true,
       cwd,
       resolution: args.resolution,
       aspectRatio: args.aspectRatio,
@@ -375,6 +493,8 @@ async function runDiffCommand(argv: string[]) {
       allowOutsideCwd: args.allowOutsideCwd,
       signal: cancellation.signal,
     })
+
+    writeImageWarnings(result.imageFailures, args.denyRemoteNetwork)
 
     if (args.json) {
       process.stdout.write(`${JSON.stringify(result.report)}\n`)
@@ -417,6 +537,10 @@ export async function main(argv = process.argv.slice(2)) {
     return runPreviewCommand(argv.slice(1))
   }
 
+  if (argv[0] === "validate") {
+    return runValidateCommand(argv.slice(1))
+  }
+
   if (argv[0] === "diff") {
     return runDiffCommand(argv.slice(1))
   }
@@ -451,6 +575,7 @@ export async function main(argv = process.argv.slice(2)) {
     throw new UsageError("Input and output paths must be different files.")
   }
   const { markdown, markdownBaseDir } = input
+  reportScriptProblems(markdown, input.sourceName, args.strict)
   const cancellation = installCancellationHandlers()
 
   const onProgress = createProgressWriter()
@@ -466,20 +591,43 @@ export async function main(argv = process.argv.slice(2)) {
       aspectRatio: args.aspectRatio,
       locale: args.locale ?? null,
       fps: args.fps,
+      concurrency: args.concurrency,
       overwrite: args.overwrite,
       allowOutsideCwd: args.allowOutsideCwd,
       allowRemoteNetwork: !args.denyRemoteNetwork,
       markdownBaseDir,
+      allowLocalImages: true,
       burnCaptions: args.burnCaptions,
+      narration: args.narration,
+      failOnImageError: args.strict,
       ffmpegPath: args.ffmpegPath,
       chromiumExecutablePath: args.chromiumExecutablePath,
       signal: cancellation.signal,
       onProgress,
     })
     finishProgressLine()
+    writeImageWarnings(result.imageFailures, args.denyRemoteNetwork)
     process.stderr.write(
       `Rendered ${result.width}x${result.height} ${result.format} (${result.totalFrames} frames at ${result.fps}fps) in ${result.elapsedSeconds.toFixed(1)}s -> ${result.outputPath}\n`,
     )
+    if (result.silentNarrationCount) {
+      process.stderr.write(
+        `Warning: ${result.silentNarrationCount} scene(s) use !voice but are silent. Choose --voice-provider or --voice-command to speak them.\n`,
+      )
+    }
+    if (args.json) {
+      process.stdout.write(`${JSON.stringify({
+        output: result.outputPath,
+        format: result.format,
+        width: result.width,
+        height: result.height,
+        fps: result.fps,
+        totalFrames: result.totalFrames,
+        duration: result.totalDuration,
+        elapsedSeconds: result.elapsedSeconds,
+        imageFailures: result.imageFailures,
+      })}\n`)
+    }
     return 0
   } finally {
     finishProgressLine()

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 
-import { UsageError } from "markdown-video"
+import { UsageError, type ImageLoadFailure } from "markdown-video"
 import { ZodError } from "zod"
 
 import type { RenderWorkerConfig } from "./config.js"
@@ -198,6 +198,7 @@ async function handleRequest({
       "x-mv-fps": String(output.fps),
       "x-mv-frames": String(output.totalFrames),
       "x-mv-elapsed-seconds": output.elapsedSeconds.toFixed(3),
+      ...imageFailuresHeader(output.imageFailures),
     })
     response.end(output.mp4)
   } catch (error) {
@@ -208,6 +209,26 @@ async function handleRequest({
   } finally {
     queueWait.clear()
   }
+}
+
+const MAX_IMAGE_FAILURES_HEADER_LENGTH = 6_000
+
+/** Bounded, because proxies reject responses with very large headers. */
+function imageFailuresHeader(
+  failures: ImageLoadFailure[] = [],
+): Record<string, string> {
+  if (failures.length === 0) return {}
+  const bounded = failures
+    .slice(0, 10)
+    .map(({ src, reason }) => ({ src: [...src.slice(0, 400)].slice(0, 200).join(""), reason }))
+  // Clients reject responses with more than 16 KB of headers, and encoding can
+  // make a source twelve times longer.
+  let value = encodeURIComponent(JSON.stringify(bounded))
+  while (value.length > MAX_IMAGE_FAILURES_HEADER_LENGTH && bounded.length > 1) {
+    bounded.pop()
+    value = encodeURIComponent(JSON.stringify(bounded))
+  }
+  return { "x-mv-image-failures": value }
 }
 
 function isAbortLike(error: unknown) {

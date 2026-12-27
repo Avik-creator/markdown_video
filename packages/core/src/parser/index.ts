@@ -292,6 +292,19 @@ function parseMarkdownInternal(
               break;
             }
 
+            case DIRECTIVE_CASES.VOICE: {
+              const voiceLine = i + 1;
+              const text = directiveArgs.match(/^"([^"]+)"/)?.[1]?.trim();
+              if (text) {
+                const voice = getInlinePropertyValue("voice", directiveArgs, "voice");
+                scene.voice = { text, ...(voice ? { voice } : {}) };
+              }
+              i++;
+              i = consumeDirectiveTail(lines, i);
+              sourceMap.voice = { startLine: voiceLine, endLine: i };
+              break;
+            }
+
             case DIRECTIVE_CASES.TRANSITION: {
               const transitionLine = i + 1;
               const { positional } = parseInlineArguments(directiveArgs);
@@ -1249,10 +1262,10 @@ function parseMarkdownInternal(
                   ) ?? directivePropertyDefault<number>("qr", "size", 200),
                 color:
                   getInlinePropertyValue("qr", directiveArgs, "color") ||
-                  directivePropertyDefault<string>("qr", "color", "#ffffff"),
+                  directivePropertyDefault<string>("qr", "color", "#000000"),
                 bgColor:
                   getInlinePropertyValue("qr", directiveArgs, "bg") ||
-                  directivePropertyDefault<string>("qr", "bg", "transparent"),
+                  directivePropertyDefault<string>("qr", "bg", "#ffffff"),
                 label: getInlinePropertyValue("qr", directiveArgs, "label"),
               };
               sourceMap.qr = { startLine: qrLine, endLine: qrLine };
