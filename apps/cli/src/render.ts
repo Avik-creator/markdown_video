@@ -509,45 +509,15 @@ export async function renderVideo(
     }
   }
 
-  // Speech can cost money, so everything that can be checked is checked first.
   const executable = options.ffmpegPath ?? process.env.FFMPEG_BIN ?? "ffmpeg"
-  await assertFfmpegReady(executable)
-  const narration = options.narration && settings.format !== "gif"
-    ? await prepareNarration({
-        scenes: document.scenes,
-        options: options.narration,
-        ffmpegPath: executable,
-        cacheDir: options.voiceCacheDir,
-        signal: options.signal,
-      })
-    : []
-  const narrationDurations = Object.fromEntries(
-    narration.map(({ sceneIndex, duration }) => [sceneIndex, duration]),
-  )
-  const { parsed, totalDuration, validation } = validateParsedInput(
-    { ...document, scenes: applyNarrationDurations(document.scenes, narrationDurations) },
-    settings.fps,
-  )
-  const fps = validation.outputFps
-  const totalFrames = validation.totalFrameCount
-  const pageCount = resolveConcurrency(options.concurrency, totalFrames, plan)
-  const captionSidecars = captionsFor(parsed)
-  const { segments } = getTimelineSegments(parsed.scenes)
-
-  // Burn-in is a capture-time DOM composition flag threaded to the render
-  // page, not an encode-time ffmpeg concern: frames reaching ffmpeg already
-  // contain the captions, so no subtitles filter, libass build, or font
-  // provisioning is involved on the encoding path.
-  const shouldBurnCaptions = options.burnCaptions === true && hasCaptions
-  const music = settings.format === "gif" ? undefined : parsed.music
+  const music = settings.format === "gif" ? undefined : document.music
   const mediaTempDir = music !== undefined
     ? await mkdtemp(path.join(tmpdir(), "markdown-video-media-"))
     : null
 
-  let preparedMusic
-  let ffmpegArgs: string[]
-  try {
-    preparedMusic = music && mediaTempDir
+  const prepareInputs = async () => {
+    // Speech can cost money, so it comes after the checks that can reject a render.
+    const preparedMusic = music && mediaTempDir
       ? await prepareMusicInput({
           music,
           markdownBaseDir: path.resolve(options.markdownBaseDir ?? cwd),
@@ -555,8 +525,26 @@ export async function renderVideo(
           allowExternalMusic: options.allowRemoteNetwork ?? true,
         })
       : undefined
-
-    ffmpegArgs = buildFfmpegArgs({
+    await assertFfmpegReady(executable)
+    const narration = options.narration && settings.format !== "gif"
+      ? await prepareNarration({
+          scenes: document.scenes,
+          options: options.narration,
+          ffmpegPath: executable,
+          cacheDir: options.voiceCacheDir,
+          signal: options.signal,
+        })
+      : []
+    const narrationDurations = Object.fromEntries(
+      narration.map(({ sceneIndex, duration }) => [sceneIndex, duration]),
+    )
+    const { parsed, totalDuration, validation } = validateParsedInput(
+      { ...document, scenes: applyNarrationDurations(document.scenes, narrationDurations) },
+      settings.fps,
+    )
+    const fps = validation.outputFps
+    const { segments } = getTimelineSegments(parsed.scenes)
+    const ffmpegArgs = buildFfmpegArgs({
       plan,
       format: settings.format,
       quality: settings.quality,
@@ -571,10 +559,44 @@ export async function renderVideo(
         startTime: segments[sceneIndex]!.startTime,
       })),
     })
+    return {
+      preparedMusic,
+      narration,
+      narrationDurations,
+      parsed,
+      totalDuration,
+      fps,
+      totalFrames: validation.totalFrameCount,
+      pageCount: resolveConcurrency(options.concurrency, validation.totalFrameCount, plan),
+      ffmpegArgs,
+    }
+  }
+
+  let inputs: Awaited<ReturnType<typeof prepareInputs>>
+  try {
+    inputs = await prepareInputs()
   } catch (error) {
     if (mediaTempDir) await rm(mediaTempDir, { recursive: true, force: true })
     throw error
   }
+  const {
+    preparedMusic,
+    narration,
+    narrationDurations,
+    parsed,
+    totalDuration,
+    fps,
+    totalFrames,
+    pageCount,
+    ffmpegArgs,
+  } = inputs
+  const captionSidecars = captionsFor(parsed)
+
+  // Burn-in is a capture-time DOM composition flag threaded to the render
+  // page, not an encode-time ffmpeg concern: frames reaching ffmpeg already
+  // contain the captions, so no subtitles filter, libass build, or font
+  // provisioning is involved on the encoding path.
+  const shouldBurnCaptions = options.burnCaptions === true && hasCaptions
 
   let session: CaptureSession | null = null
   let ffmpeg: FFmpegProcess | null = null
