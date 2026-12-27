@@ -330,6 +330,14 @@ export const DIRECTIVE_SNIPPETS: DirectiveSnippet[] = [
     markdown: '!chapter "Chapter title"',
   },
   {
+    id: "voice",
+    kind: "directive",
+    name: "Voiceover",
+    description: "Narrate the scene when rendering with the CLI",
+    keywords: ["narration", "speech", "tts", "audio"],
+    markdown: '!voice "What to say"',
+  },
+  {
     id: "locale",
     kind: "directive",
     name: "Locale override",

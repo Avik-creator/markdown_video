@@ -58,6 +58,7 @@ const REMOVABLE_REQUIRED_POSITIONAL_DIRECTIVES = new Set([
   "background",
   "transition",
   "chapter",
+  "voice",
   "locale",
 ]);
 

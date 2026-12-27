@@ -52,7 +52,7 @@ integration("fast capture", () => {
     await page.goto(`${server.url}/?aspect=16:9`)
     await page.waitForFunction(() => window.__mv)
     await page.evaluate(
-      ([source, imageUrls]) => window.__mv!.load(source, { imageUrls }),
+      ([source, imageUrls]) => window.__mv!.load(source, { imageUrls, narrationDurations: {} }),
       [markdown, images.urls] as const,
     )
     return page

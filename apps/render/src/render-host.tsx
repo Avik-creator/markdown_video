@@ -1,4 +1,5 @@
 import {
+  applyNarrationDurations,
   generateCaptions,
   getTimelineSegments,
   parseMarkdownFull,
@@ -178,7 +179,11 @@ async function loadMarkdown(
     throw new Error(`Markdown input exceeds ${MAX_RENDER_MARKDOWN_BYTES} bytes`);
   }
 
-  const parsed = parseMarkdownFull(markdown);
+  const document = parseMarkdownFull(markdown);
+  const parsed = {
+    ...document,
+    scenes: applyNarrationDurations(document.scenes, options.narrationDurations ?? {}),
+  };
   const { totalDuration } = getTimelineSegments(parsed.scenes);
 
   sceneImages = createSceneImageTracker();
@@ -218,6 +223,8 @@ async function seekToTime(api: RenderHostApi, time: number): Promise<boolean> {
 export interface LoadOptions {
   /** URLs to load document image sources from, for hosts that serve local files. */
   imageUrls?: Record<string, string>;
+  /** Length in seconds of the narration made for each scene, by scene index. */
+  narrationDurations?: Record<number, number>;
 }
 
 export interface MarkdownVideoRenderBridge {

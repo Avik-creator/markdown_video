@@ -30,6 +30,7 @@ const EXPECTED_CANONICAL_DIRECTIVES = [
   "duration",
   "background",
   "chapter",
+  "voice",
   "var",
   "locale",
   "locales",

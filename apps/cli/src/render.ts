@@ -6,10 +6,12 @@ import { performance } from "node:perf_hooks"
 
 import { type Browser, type Page } from "playwright-core"
 import {
+  applyNarrationDurations,
   captionSidecarPathsForOutput,
   collectImageSources,
   createRenderPlan,
   generateCaptionSidecars,
+  getTimelineSegments,
   parseMarkdownFull,
   validateExportInput,
   type RenderPlan,
@@ -28,6 +30,7 @@ import { assertFfmpegReady } from "./ffmpeg-check.js"
 import { buildFfmpegArgs, startFfmpeg, type FFmpegProcess } from "./ffmpeg.js"
 import { prepareLocalImages, type LocalImages } from "./local-images.js"
 import { prepareMusicInput } from "./music.js"
+import { prepareNarration, type NarrationOptions } from "./narration.js"
 import { resolveOutputPath } from "./paths.js"
 import { imageFailureMessage, type ImageLoadFailure } from "./image-warnings.js"
 import { serveRenderPage, type RenderPageServer } from "./static-server.js"
@@ -84,6 +87,10 @@ export interface RenderVideoOptions {
    * frames that already contain them.
    */
   burnCaptions?: boolean | undefined
+  /** Speak `!voice` text. Without this, narrated scenes stay silent. */
+  narration?: NarrationOptions | undefined
+  /** Where spoken clips are kept between renders. Defaults to the user cache. */
+  voiceCacheDir?: string | undefined
   /** Stop at the first image that does not load, instead of leaving it out. */
   failOnImageError?: boolean | undefined
   signal?: AbortSignal | undefined
@@ -103,6 +110,8 @@ export interface RenderVideoResult {
   captionPaths?: { srtPath: string; vttPath: string } | undefined
   hasAudio?: boolean | undefined
   captionsBurnedIn?: boolean | undefined
+  /** Scenes with `!voice` text that nothing spoke. */
+  silentNarrationCount?: number | undefined
   /** Images that did not load and are therefore missing from the frames. */
   imageFailures: ImageLoadFailure[]
 }
@@ -196,7 +205,10 @@ function parseDocument(markdown: string) {
 interface BrowserRenderHost {
   load(
     markdown: string,
-    options?: { imageUrls: Record<string, string> },
+    options?: {
+      imageUrls: Record<string, string>
+      narrationDurations: Record<number, number>
+    },
   ): Promise<number>
   seek(t: number): Promise<boolean>
   imageFailures(): ImageLoadFailure[]
@@ -231,6 +243,7 @@ async function preparePage({
   settings,
   markdown,
   imageUrls,
+  narrationDurations,
   burnCaptions = false,
 }: {
   page: Page
@@ -238,6 +251,7 @@ async function preparePage({
   settings: RenderSettings
   markdown: string
   imageUrls: Record<string, string>
+  narrationDurations: Record<number, number>
   burnCaptions?: boolean | undefined
 }) {
   const query = new URLSearchParams()
@@ -254,8 +268,8 @@ async function preparePage({
     { timeout: 30_000 },
   )
   return page.evaluate(
-    ([source, urls]) => window.__mv!.load(source, { imageUrls: urls }),
-    [markdown, imageUrls] as const,
+    ([source, loadOptions]) => window.__mv!.load(source, loadOptions),
+    [markdown, { imageUrls, narrationDurations }] as const,
   )
 }
 
@@ -303,6 +317,7 @@ async function openCaptureSession({
   allowRemoteNetwork = true,
   burnCaptions = false,
   localImages,
+  narrationDurations = {},
   pageCount = 1,
 }: {
   markdown: string
@@ -313,6 +328,7 @@ async function openCaptureSession({
   allowRemoteNetwork?: boolean | undefined
   burnCaptions?: boolean | undefined
   localImages: LocalImages
+  narrationDurations?: Record<number, number> | undefined
   pageCount?: number | undefined
 }): Promise<CaptureSession> {
   let server: RenderPageServer | null = null
@@ -347,6 +363,7 @@ async function openCaptureSession({
         settings,
         markdown,
         imageUrls: localImages.urls,
+        narrationDurations,
         burnCaptions,
       })
       if (Math.abs(browserDuration - totalDuration) > 1e-6) {
@@ -429,7 +446,10 @@ function validateRenderInput({
   markdown: string
   fps: number
 }) {
-  const parsed = parseDocument(markdown)
+  return validateParsedInput(parseDocument(markdown), fps)
+}
+
+function validateParsedInput(parsed: ReturnType<typeof parseDocument>, fps: number) {
   const scenes = parsed.scenes
   const totalDuration = scenes.reduce(
     (sum, scene) => sum + scene.duration,
@@ -454,20 +474,17 @@ export async function renderVideo(
   validateMarkdown(options.markdown)
   const settings = resolveRenderSettings(options)
   const cwd = path.resolve(options.cwd ?? process.cwd())
-  const { parsed, totalDuration, validation } = validateRenderInput({
+  const document = validateRenderInput({
     markdown: options.markdown,
     fps: settings.fps,
-  })
+  }).parsed
 
-  const fps = validation.outputFps
-  const totalFrames = validation.totalFrameCount
   const plan = createRenderPlan({
     resolution: settings.resolution,
     projectAspectRatio: settings.aspectRatio,
     format: settings.format,
     quality: settings.quality,
   })
-  const pageCount = resolveConcurrency(options.concurrency, totalFrames, plan)
   const outputPath = resolveOutputPath({
     outputPath: options.outputPath,
     cwd,
@@ -478,10 +495,9 @@ export async function renderVideo(
   const outputExisted = existsSync(outputPath)
   await mkdir(path.dirname(outputPath), { recursive: true })
 
-  const captionSidecars = generateCaptionSidecars(parsed, {
-    activeLocale: settings.locale ?? null,
-  })
-  const hasCaptions = captionSidecars.cues.length > 0
+  const captionsFor = (source: typeof document) =>
+    generateCaptionSidecars(source, { activeLocale: settings.locale ?? null })
+  const hasCaptions = captionsFor(document).cues.length > 0
   const sidecarPaths = captionSidecarPathsForOutput(outputPath)
   if (hasCaptions && !settings.overwrite) {
     for (const captionPath of [sidecarPaths.srtPath, sidecarPaths.vttPath]) {
@@ -493,6 +509,31 @@ export async function renderVideo(
     }
   }
 
+  // Speech can cost money, so everything that can be checked is checked first.
+  const executable = options.ffmpegPath ?? process.env.FFMPEG_BIN ?? "ffmpeg"
+  await assertFfmpegReady(executable)
+  const narration = options.narration && settings.format !== "gif"
+    ? await prepareNarration({
+        scenes: document.scenes,
+        options: options.narration,
+        ffmpegPath: executable,
+        cacheDir: options.voiceCacheDir,
+        signal: options.signal,
+      })
+    : []
+  const narrationDurations = Object.fromEntries(
+    narration.map(({ sceneIndex, duration }) => [sceneIndex, duration]),
+  )
+  const { parsed, totalDuration, validation } = validateParsedInput(
+    { ...document, scenes: applyNarrationDurations(document.scenes, narrationDurations) },
+    settings.fps,
+  )
+  const fps = validation.outputFps
+  const totalFrames = validation.totalFrameCount
+  const pageCount = resolveConcurrency(options.concurrency, totalFrames, plan)
+  const captionSidecars = captionsFor(parsed)
+  const { segments } = getTimelineSegments(parsed.scenes)
+
   // Burn-in is a capture-time DOM composition flag threaded to the render
   // page, not an encode-time ffmpeg concern: frames reaching ffmpeg already
   // contain the captions, so no subtitles filter, libass build, or font
@@ -503,7 +544,6 @@ export async function renderVideo(
     ? await mkdtemp(path.join(tmpdir(), "markdown-video-media-"))
     : null
 
-  const executable = options.ffmpegPath ?? process.env.FFMPEG_BIN ?? "ffmpeg"
   let preparedMusic
   let ffmpegArgs: string[]
   try {
@@ -526,8 +566,11 @@ export async function renderVideo(
       outputPath,
       overwrite: settings.overwrite,
       ...(preparedMusic ? { music: { ...music!, inputPath: preparedMusic.inputPath } } : {}),
+      narration: narration.map(({ sceneIndex, pcmPath }) => ({
+        pcmPath,
+        startTime: segments[sceneIndex]!.startTime,
+      })),
     })
-    await assertFfmpegReady(executable)
   } catch (error) {
     if (mediaTempDir) await rm(mediaTempDir, { recursive: true, force: true })
     throw error
@@ -555,6 +598,7 @@ export async function renderVideo(
       allowRemoteNetwork: options.allowRemoteNetwork ?? true,
       burnCaptions: shouldBurnCaptions,
       localImages: await resolveLocalImages(parsed, options),
+      narrationDurations,
       pageCount,
     })
 
@@ -633,7 +677,11 @@ export async function renderVideo(
       elapsedSeconds,
       captionCount: captionSidecars.cues.length,
       captionPaths: hasCaptions ? sidecarPaths : undefined,
-      hasAudio: preparedMusic !== undefined,
+      hasAudio: preparedMusic !== undefined || narration.length > 0,
+      silentNarrationCount:
+        settings.format === "gif"
+          ? 0
+          : document.scenes.filter((scene) => scene.voice).length - narration.length,
       captionsBurnedIn: shouldBurnCaptions,
       imageFailures,
     }

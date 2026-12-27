@@ -292,6 +292,19 @@ function parseMarkdownInternal(
               break;
             }
 
+            case DIRECTIVE_CASES.VOICE: {
+              const voiceLine = i + 1;
+              const text = directiveArgs.match(/^"([^"]+)"/)?.[1]?.trim();
+              if (text) {
+                const voice = getInlinePropertyValue("voice", directiveArgs, "voice");
+                scene.voice = { text, ...(voice ? { voice } : {}) };
+              }
+              i++;
+              i = consumeDirectiveTail(lines, i);
+              sourceMap.voice = { startLine: voiceLine, endLine: i };
+              break;
+            }
+
             case DIRECTIVE_CASES.TRANSITION: {
               const transitionLine = i + 1;
               const { positional } = parseInlineArguments(directiveArgs);

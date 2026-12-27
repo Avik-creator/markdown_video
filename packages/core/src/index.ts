@@ -46,6 +46,7 @@ export type {
   Scene,
   LocalizationStrings,
   MusicTrack,
+  SceneVoice,
   ExportSettings,
   VideoProject,
   TimelineSegment,
@@ -251,3 +252,6 @@ export type {
   ExportValidationInput,
   ExportValidationResult,
 } from "./render-plan.js";
+
+// Narration timing shared by the CLI and the page it captures.
+export { applyNarrationDurations, NARRATION_TAIL_SECONDS } from "./narration.js";

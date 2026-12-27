@@ -2,6 +2,7 @@ import { parseArgs } from "node:util"
 
 import { MAX_CAPTURE_CONCURRENCY } from "./capture.js"
 import { UsageError } from "./errors.js"
+import { VOICE_PROVIDERS, type NarrationOptions } from "./narration.js"
 
 export interface DoctorCliArgs {
   ffmpegPath?: string | undefined
@@ -38,6 +39,7 @@ export interface CliArgs {
   allowOutsideCwd: boolean
   denyRemoteNetwork: boolean
   burnCaptions: boolean
+  narration?: NarrationOptions | undefined
   strict: boolean
   json: boolean
   ffmpegPath?: string | undefined
@@ -85,6 +87,35 @@ function stringValue(value: string | boolean | undefined) {
   return typeof value === "string" ? value : undefined
 }
 
+function parseNarrationOptions({
+  provider,
+  command,
+  denyRemoteNetwork,
+}: {
+  provider: string | undefined
+  command: string | undefined
+  denyRemoteNetwork: boolean
+}): NarrationOptions | undefined {
+  if (provider !== undefined && command !== undefined) {
+    throw new UsageError("Use either --voice-provider or --voice-command, not both.")
+  }
+  if (command !== undefined) {
+    if (!command.trim()) throw new UsageError("--voice-command must not be empty.")
+    return { command }
+  }
+  if (provider === undefined) return undefined
+  const known = VOICE_PROVIDERS.find((name) => name === provider)
+  if (!known) {
+    throw new UsageError(
+      `Unknown --voice-provider "${provider}". Expected: ${VOICE_PROVIDERS.join(", ")}.`,
+    )
+  }
+  if (denyRemoteNetwork) {
+    throw new UsageError("--voice-provider needs the network, which --deny-remote-network blocks. Use --voice-command.")
+  }
+  return { provider: known }
+}
+
 export function parseCliArgs(argv: string[]): CliArgs {
   let parsed
   try {
@@ -107,6 +138,8 @@ export function parseCliArgs(argv: string[]): CliArgs {
         "allow-outside-cwd": { type: "boolean" },
         "deny-remote-network": { type: "boolean" },
         "burn-captions": { type: "boolean" },
+        "voice-provider": { type: "string" },
+        "voice-command": { type: "string" },
         strict: { type: "boolean" },
         json: { type: "boolean" },
         ffmpeg: { type: "string" },
@@ -171,6 +204,11 @@ export function parseCliArgs(argv: string[]): CliArgs {
     allowOutsideCwd: parsed.values["allow-outside-cwd"] === true,
     denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
     burnCaptions: parsed.values["burn-captions"] === true,
+    narration: parseNarrationOptions({
+      provider: stringValue(parsed.values["voice-provider"]),
+      command: stringValue(parsed.values["voice-command"]),
+      denyRemoteNetwork: parsed.values["deny-remote-network"] === true,
+    }),
     strict: parsed.values.strict === true,
     json: parsed.values.json === true,
     ffmpegPath: stringValue(parsed.values.ffmpeg),

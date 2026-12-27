@@ -203,6 +203,14 @@ export interface VideoVariables {
  * music is HTTPS-only; local paths, data URLs, and browser blob URLs are host
  * capabilities rather than guarantees in every renderer.
  */
+export interface SceneVoice {
+  text: string;
+  /** Provider-specific voice name. */
+  voice?: string;
+  /** Length of the spoken audio in seconds, once a renderer has made it. */
+  duration?: number;
+}
+
 export interface MusicTrack {
   src: string;
   /** Linear playback gain in the inclusive range 0-1. */
@@ -261,6 +269,7 @@ export interface SceneSourceMap {
   background?: SourceRange;
   transition?: SourceRange;
   chapter?: SourceRange;
+  voice?: SourceRange;
   text?: SourceRange;
   code?: SourceRange;
   terminal?: SourceRange;
@@ -305,6 +314,7 @@ export interface Scene {
   particles?: SceneParticles;
   presenter?: ScenePresenter;
   chapter?: string;
+  voice?: SceneVoice;
   emoji?: SceneEmoji;
   qr?: SceneQR;
   countdown?: SceneCountdown;

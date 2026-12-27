@@ -78,6 +78,9 @@ Render options:
       --allow-outside-cwd    permit output outside the working directory
       --deny-remote-network  block all non-loopback browser network requests
       --burn-captions        burn generated captions into the video frames
+      --voice-provider <p>   speak !voice text with: openai (needs OPENAI_API_KEY)
+      --voice-command <cmd>  speak !voice text with a shell command: text on stdin,
+                             audio file to $MV_VOICE_OUTPUT, voice in $MV_VOICE_NAME
       --json                 print one JSON object describing the result to stdout
       --strict               fail on script errors or images that do not load
       --ffmpeg <path>        ffmpeg executable (default: FFMPEG_BIN or PATH)
@@ -595,6 +598,7 @@ export async function main(argv = process.argv.slice(2)) {
       markdownBaseDir,
       allowLocalImages: true,
       burnCaptions: args.burnCaptions,
+      narration: args.narration,
       failOnImageError: args.strict,
       ffmpegPath: args.ffmpegPath,
       chromiumExecutablePath: args.chromiumExecutablePath,
@@ -606,6 +610,11 @@ export async function main(argv = process.argv.slice(2)) {
     process.stderr.write(
       `Rendered ${result.width}x${result.height} ${result.format} (${result.totalFrames} frames at ${result.fps}fps) in ${result.elapsedSeconds.toFixed(1)}s -> ${result.outputPath}\n`,
     )
+    if (result.silentNarrationCount) {
+      process.stderr.write(
+        `Warning: ${result.silentNarrationCount} scene(s) use !voice but are silent. Choose --voice-provider or --voice-command to speak them.\n`,
+      )
+    }
     if (args.json) {
       process.stdout.write(`${JSON.stringify({
         output: result.outputPath,

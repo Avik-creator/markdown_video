@@ -2,7 +2,7 @@
 
 Transform your Markdown into animated videos with a custom syntax that brings your content to life. Markdown to Video is a Next.js-based web application that converts Markdown content into videos with rich animations, transitions, and scene types.
 
-![Markdown to Video Showcase](./public/og-image.png)
+![Markdown to Video Showcase](./apps/web/public/og-image.png)
 
 ## ✨ Features
 
@@ -25,7 +25,8 @@ Transform your Markdown into animated videos with a custom syntax that brings yo
 - **Keyboard Shortcuts**: Boost productivity with keyboard shortcuts for common editor actions
 - **Find & Replace**: Quickly edit content across your markdown
 - **Theme Support**: Light and dark theme with customizable color schemes
-- **Experimental Sharing**: Generate links that open a project in the editor; large-project links require a configured storage backend (Postgres or Redis) and expire after 7 days. There is no dedicated embed player yet; iframe embeds currently expose the editor UI
+- **Voiceover**: Add `!voice "..."` to a scene and the CLI speaks it, times the scene to it, lowers the music and captions it
+- **Sharing and embeds**: Generate links that open a project in the editor, or embed a lightweight player (`/embed`). Small projects live entirely in the link; larger ones need a storage backend (Postgres or Redis) and are kept until nobody has opened them for 90 days
 
 > **Platform note:** The editor is designed primarily for modern desktop browsers. Mobile editing is not optimized yet, and browser-based export can be resource-intensive for longer videos.
 
@@ -62,12 +63,12 @@ flowchart LR
 
     subgraph EDITOR["Editor — /editor"]
         ED["markdown-editor"]
-        PREV["scene-preview<br/>per scene-type renderers"]
+        PREV["scene-preview<br/>packages/scenes renderers"]
         TL["timeline scrubber"]
         EXP["export-modal"]
     end
 
-    PARSE["lib/parser<br/>index + code, chart,<br/>diff, terminal parsers"]
+    PARSE["packages/core<br/>parser, schema,<br/>validation"]
     STORE["lib/use-video-store<br/>Zustand"]
     MCP["/api/mcp<br/>12 tools: authoring + rendering"]
     FF["WebCodecs H.264 + Mediabunny<br/>(ffmpeg.wasm for GIF, music,<br/>fallback) — in the browser"]
@@ -98,55 +99,19 @@ and the browser encodes the same scenes to MP4 (WebCodecs, encoding while frames
 ## 🏗️ Project Structure
 
 ```
-apps/web/                       # Next.js application
-  ├── app/
-  │   ├── layout.tsx            # Root layout
-  │   ├── page.tsx              # Landing page
-  │   ├── editor/
-  │   │   └── page.tsx          # Video editor interface
-  │   ├── api/
-  │   │   ├── projects/route.ts # API endpoint for temporary share snapshots
-  │   │   ├── renders/[id]/    # Range-capable temporary MP4 serving
-  │   │   └── mcp/[transport]/  # MCP server (12 tools, including rendering)
-  │   └── globals.css
-  ├── components/
-  │   ├── landing/              # Landing page components
-  │   ├── ui/                   # Reusable UI components (50+ Radix UI based)
-  │   └── video-editor/
-  │       ├── markdown-editor.tsx     # Markdown input editor
-  │       ├── scene-preview/          # Video scene renderer
-  │       │   ├── scenes/             # Different scene type renderers
-  │       │   ├── components/         # Preview helpers
-  │       │   └── utils/              # Rendering utilities
-  │       ├── timeline.tsx            # Timeline scrubber
-  │       ├── export-modal/           # Video export with FFmpeg
-  │       ├── templates-panel.tsx     # Template selection
-  │       ├── theme-selector.tsx      # Theme customization
-  │       └── keyboard-shortcuts.tsx  # Shortcuts reference
-  ├── lib/
-  │   ├── mcp/
-  │   │   ├── syntax-validator.ts # Validation shared with the MCP tools
-  │   │   └── documentation.ts    # Directive docs served over MCP
-  │   ├── parser/
-  │   │   ├── index.ts            # Main markdown parser
-  │   │   ├── parsers/            # Specialized parsers for different scenes
-  │   │   ├── constants.ts        # Scene types and directives
-  │   │   ├── timeline.ts         # Timeline parsing
-  │   │   └── utils.ts            # Helper utilities
-  │   ├── types.ts                # TypeScript type definitions
-  │   ├── use-video-store.ts      # Zustand video state management
-  │   ├── kv.ts                   # Storage facade: Postgres (Neon) primary, Redis fallback
-  │   ├── redis.ts                # Redis client used by the kv fallback backend
-  │   ├── github.ts               # GitHub API integration
-  │   ├── templates.ts            # Template definitions
-  │   └── utils.ts                # General utilities
-  └── public/
-      ├── og-image.png          # Open Graph image for sharing
-      └── site.webmanifest      # PWA manifest
-apps/cli/                       # npm-published headless markdown-to-MP4/GIF CLI
-apps/render-worker/             # Authenticated server-side Chromium/ffmpeg renderer
-packages/                       # Shared core/scenes packages
+packages/
+  core/            # Parser, directive schema, validation, captions, share links (no framework)
+  scenes/          # React renderers for every scene type, transitions, animation math
+apps/
+  web/             # Next.js: editor, landing page, embed player, API routes, MCP server
+  render/          # Page that the CLI and render worker capture in Chromium
+  cli/             # The markdown-video npm package
+  render-worker/   # Authenticated rendering service for MCP
+action/            # GitHub Action that runs the CLI
+examples/          # Real .video.md scripts
 ```
+
+The editor, CLI, GitHub Action and MCP server all use the same parser and renderers. See [`AGENTS.md`](AGENTS.md) for how the parts fit together and how to change them.
 
 ## ⌨️ Command-line renderer
 

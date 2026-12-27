@@ -135,6 +135,8 @@ markdown-video --markdown "<markdown>" --output <output.mp4>
 | `--allow-outside-cwd` | Permit output outside the current working directory. By default output must remain inside cwd. |
 | `--deny-remote-network` | Block non-loopback browser requests. Use for untrusted markdown; `data:`/`blob:` images still work. |
 | `--burn-captions` | Composite generated captions into the DOM before capture, so no ffmpeg subtitles filter or libass build is needed. |
+| `--voice-provider <name>` | Speak `!voice` text with `openai`. See [Voiceover](#voiceover). |
+| `--voice-command <cmd>` | Speak `!voice` text with a shell command. |
 | `--json` | Print one JSON object to stdout after rendering: `{output,format,width,height,fps,totalFrames,duration,elapsedSeconds,imageFailures}`. |
 | `--strict` | Exit with code 1 instead of rendering when the script has errors, or when an image does not load. |
 | `--ffmpeg <path>` | ffmpeg executable. Default: `FFMPEG_BIN`, then `ffmpeg` on PATH. |
@@ -402,6 +404,33 @@ size: xl
 - Relative paths resolve against the markdown file's directory (or cwd for stdin/`--markdown`).
 - Remote music must be HTTPS. The CLI downloads it itself with redirect, credential, address, and size validation; Chromium never fetches it.
 - GIF output ignores music because GIF cannot carry audio.
+
+## Voiceover
+
+`!voice` speaks over a scene:
+
+```markdown
+!scene
+!duration 2
+!voice "Install it with one command." voice:nova
+!text
+npm install -g markdown-video
+```
+
+```sh
+# OpenAI; reads OPENAI_API_KEY, and optionally OPENAI_BASE_URL and OPENAI_TTS_MODEL
+markdown-video render video.md -o video.mp4 --voice-provider openai
+
+# Any other program: text on stdin, audio file to $MV_VOICE_OUTPUT, voice in $MV_VOICE_NAME
+markdown-video render video.md -o video.mp4 \
+  --voice-command 'say -f - -o "$MV_VOICE_OUTPUT" --data-format=LEI16@22050'
+```
+
+- A scene lasts as long as its narration needs, or its `!duration` if that is longer.
+- Music gets quieter while someone speaks.
+- Captions show the narration, one sentence at a time, in place of on-screen text.
+- Audio is kept in `~/.cache/markdown-video/voice` (or `MARKDOWN_VIDEO_VOICE_CACHE`), so rendering again gives the same audio and costs nothing. Changing the text, voice, provider or command makes new audio.
+- Nothing is spoken unless you pass one of the options. The render then warns and keeps the declared durations, and so do `preview`, `diff`, GIF output, the editor and hosted renders.
 
 ## Captions
 

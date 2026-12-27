@@ -26,6 +26,59 @@ export interface FFmpegCommandInput {
   overwrite: boolean
   /** Prepared local/temporary input file for document music. Ignored for GIF. */
   music?: (Pick<MusicTrack, "volume" | "fade" | "loop"> & { inputPath: string }) | undefined
+  /** Spoken clips and when they start. Ignored for GIF. */
+  narration?: NarrationClip[] | undefined
+}
+
+/** Narration is decoded once, to measure it, and mixed from the raw samples. */
+export const NARRATION_SAMPLE_RATE = 48_000
+
+export interface NarrationClip {
+  /** Mono 16-bit little-endian PCM at NARRATION_SAMPLE_RATE. */
+  pcmPath: string
+  startTime: number
+}
+
+function buildNarrationInputArgs(narration: NarrationClip[]) {
+  return narration.flatMap(({ pcmPath }) => [
+    "-f", "s16le", "-ar", String(NARRATION_SAMPLE_RATE), "-ac", "1", "-i", pcmPath,
+  ])
+}
+
+/**
+ * Place every clip at its scene, and lower the music while someone speaks.
+ * Clips never overlap, because a scene lasts at least as long as its clip.
+ */
+function buildNarrationOutputArgs(
+  narration: NarrationClip[],
+  musicFilter: string | null,
+  totalDuration: number,
+) {
+  const firstClip = musicFilter ? 2 : 1
+  const clips = narration.map(({ startTime }, index) => {
+    const samples = Math.round(startTime * NARRATION_SAMPLE_RATE)
+    return `[${firstClip + index}:a]adelay=${samples}S:all=1[clip${index}]`
+  })
+  const labels = narration.map((_, index) => `[clip${index}]`).join("")
+  const speech =
+    `${labels}amix=inputs=${narration.length}:normalize=0:duration=longest,` +
+    `apad=whole_dur=${totalDuration.toFixed(3)},aformat=channel_layouts=stereo`
+  const mix = musicFilter
+    ? [
+        `${speech},asplit=2[speech][key]`,
+        `[1:a]${musicFilter},aresample=${NARRATION_SAMPLE_RATE},aformat=channel_layouts=stereo[music]`,
+        "[music][key]sidechaincompress=threshold=0.02:ratio=8:attack=50:release=500[ducked]",
+        "[ducked][speech]amix=inputs=2:normalize=0:duration=longest,alimiter=limit=0.95:level=0[audio]",
+      ]
+    : [`${speech}[audio]`]
+  return [
+    "-filter_complex",
+    [...clips, ...mix].join(";"),
+    "-map", "0:v:0",
+    "-map", "[audio]",
+    "-c:a", "aac",
+    "-b:a", "128k",
+  ]
 }
 
 /**
@@ -54,6 +107,7 @@ export function buildFfmpegArgs(input: FFmpegCommandInput): string[] {
     "-i",
     "pipe:0",
     ...(input.music && input.format !== "gif" ? buildMusicInputArgs(input.music, input.music.inputPath) : []),
+    ...(input.format !== "gif" ? buildNarrationInputArgs(input.narration ?? []) : []),
   ]
 
   if (input.format === "gif") {
@@ -81,12 +135,15 @@ export function buildFfmpegArgs(input: FFmpegCommandInput): string[] {
   // than merely naming yuv420p: otherwise current native ffmpeg preserves the
   // input's yuvj420p full-range pixel format, which is not the compatibility
   // target promised by the shared web-export arguments.
-  const musicOutputArgs = input.music && input.format !== "gif"
-    ? buildMusicOutputArgs(buildMusicAudioFilter(input.music, totalDuration))
-    : []
+  const musicFilter = input.music ? buildMusicAudioFilter(input.music, totalDuration) : null
+  const audioOutputArgs = input.narration?.length
+    ? buildNarrationOutputArgs(input.narration, musicFilter, totalDuration)
+    : musicFilter
+      ? buildMusicOutputArgs(musicFilter)
+      : []
   return [
     ...base,
-    ...musicOutputArgs,
+    ...audioOutputArgs,
     "-vf",
     `scale=${plan.width}:${plan.height}:flags=lanczos:out_range=limited,setsar=1`,
     "-c:v",

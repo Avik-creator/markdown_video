@@ -421,7 +421,7 @@ describe("MCP route", () => {
     const { body } = await rpc("tools/call", {
       name: "render_video",
       arguments: {
-        markdown: "!scene\n!duration 1\n!text\nHello",
+        markdown: '!scene\n!duration 1\n!voice "Hello"\n!text\nHello',
         options: { resolution: "480p", fps: 12 },
       },
     });
@@ -434,6 +434,7 @@ describe("MCP route", () => {
       height: 480,
       sizeBytes: 3,
     });
+    expect(body.result.content[0].text).toContain("!voice narration is silent here");
     expect(body.result.structuredContent.url).toContain(`/api/renders/${"a".repeat(32)}`);
     expect(storeRenderVideo).toHaveBeenCalledWith(
       expect.objectContaining({ duration: 1, width: 854, fps: 12 })

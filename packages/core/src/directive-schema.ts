@@ -1095,6 +1095,34 @@ export const DIRECTIVE_SCHEMAS = [
     ],
   },
   {
+    name: "voice",
+    aliases: ["narration", "voiceover"],
+    description:
+      "Speaks text over the scene. The scene is lengthened when the narration needs more time, music is lowered while it plays, and captions show the narration. Audio is made only by the markdown-video CLI with --voice-provider or --voice-command; the editor, embeds and hosted renders stay silent and keep the declared duration.",
+    syntax: '!voice "Narration text" [voice:alloy]',
+    category: "meta",
+    examples: [
+      '!voice "Markdown in, video out."',
+      '!voice "Install it with one command." voice:nova',
+    ],
+    positional: [
+      {
+        name: "text",
+        type: "string",
+        required: true,
+        description: "Text to speak, in double quotes",
+      },
+    ],
+    properties: [
+      {
+        name: "voice",
+        type: "string",
+        required: false,
+        description: "Voice name, as defined by the speech provider",
+      },
+    ],
+  },
+  {
     name: "chapter",
     aliases: ["section-title", "heading-title", "section-heading"],
     description: "Creates a chapter marker in the timeline",
