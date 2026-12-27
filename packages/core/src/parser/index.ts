@@ -1249,10 +1249,10 @@ function parseMarkdownInternal(
                   ) ?? directivePropertyDefault<number>("qr", "size", 200),
                 color:
                   getInlinePropertyValue("qr", directiveArgs, "color") ||
-                  directivePropertyDefault<string>("qr", "color", "#ffffff"),
+                  directivePropertyDefault<string>("qr", "color", "#000000"),
                 bgColor:
                   getInlinePropertyValue("qr", directiveArgs, "bg") ||
-                  directivePropertyDefault<string>("qr", "bg", "transparent"),
+                  directivePropertyDefault<string>("qr", "bg", "#ffffff"),
                 label: getInlinePropertyValue("qr", directiveArgs, "label"),
               };
               sourceMap.qr = { startLine: qrLine, endLine: qrLine };

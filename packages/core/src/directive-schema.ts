@@ -627,7 +627,7 @@ export const DIRECTIVE_SCHEMAS = [
     name: "qr",
     aliases: [],
     description: "Generates a QR code",
-    syntax: "!qr url:https://example.com [size:200] [bg:transparent]",
+    syntax: "!qr url:https://example.com [size:200] [color:#000000] [bg:#ffffff]",
     category: "content",
     examples: [
       "!qr url:https://github.com size:300 color:#000000 bg:#ffffff",
@@ -653,14 +653,14 @@ export const DIRECTIVE_SCHEMAS = [
         name: "color",
         type: "color",
         required: false,
-        default: "#ffffff",
-        description: "QR code color",
+        default: "#000000",
+        description: "QR code color. Scanners need it darker than the background.",
       },
       {
         name: "bg",
         type: "color",
         required: false,
-        default: "transparent",
+        default: "#ffffff",
         description: "Background color (maps to the rendered QR code's bgColor field)",
       },
       {

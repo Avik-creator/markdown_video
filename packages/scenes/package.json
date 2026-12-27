@@ -27,7 +27,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@markdown-video/core": "workspace:*"
+    "@markdown-video/core": "workspace:*",
+    "uqr": "0.1.3"
   },
   "peerDependencies": {
     "framer-motion": "^12",

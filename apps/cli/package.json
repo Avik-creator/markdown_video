@@ -68,6 +68,7 @@
     "@types/node": "22.19.3",
     "@types/pngjs": "6.0.5",
     "eslint": "9.39.5",
+    "jsqr": "1.4.0",
     "tsup": "8.5.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0",
