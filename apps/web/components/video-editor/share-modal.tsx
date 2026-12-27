@@ -6,10 +6,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Input } from "@components/ui/input"
 import { Label } from "@components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@components/ui/tabs"
-import { AlertCircle, Copy, Check, FolderHeart, Link, Code, Share2 } from "lucide-react"
-import { AccountProjects } from "@components/video-editor/account-projects"
+import { AlertCircle, Copy, Check, Link, Code, Share2 } from "lucide-react"
 import { toEmbedUrl } from "@/lib/embed-url"
-import { useAccount } from "@/lib/use-account"
+import { useOpenProject } from "@/lib/use-account"
 import { useVideoStore } from "@/lib/use-video-store"
 import {
   buildInlineShareLink,
@@ -113,9 +112,8 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
   const markdown = useVideoStore((state) => state.markdown)
   const aspectRatio = useVideoStore((state) => state.aspectRatio)
 
-  const { account, keep, remove, signOut } = useAccount(open)
-  const [keepState, setKeepState] = useState<"idle" | "keeping" | "kept">("idle")
-  const [keepError, setKeepError] = useState<string | null>(null)
+  const { id: savedId, unchanged } = useOpenProject()
+  const savedLinkId = unchanged ? savedId : null
 
   const embedSizes = {
     small: { width: 560, height: 315 },
@@ -152,8 +150,12 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
     }
 
     let cancelled = false
-    setKeepState("idle")
-    setKeepError(null)
+    if (savedLinkId) {
+      setShareLink(`${window.location.origin}/editor?project=${encodeURIComponent(savedLinkId)}`)
+      setShareError(null)
+      setIsGenerating(false)
+      return
+    }
     setIsGenerating(true)
     setShareLink("")
     setShareError(null)
@@ -180,21 +182,7 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
     return () => {
       cancelled = true
     }
-  }, [open, markdown])
-
-  const handleKeep = async () => {
-    setKeepState("keeping")
-    setKeepError(null)
-    try {
-      const projectId = await keep(markdown)
-      setShareLink(`${window.location.origin}/editor?project=${encodeURIComponent(projectId)}`)
-      setShareError(null)
-      setKeepState("kept")
-    } catch (error) {
-      setKeepError(error instanceof Error ? error.message : "The project could not be kept.")
-      setKeepState("idle")
-    }
-  }
+  }, [open, markdown, savedLinkId])
 
   const getEmbedCode = (width: number, height: number) => {
     if (!shareLink) return ""
@@ -280,12 +268,6 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
               <Code className="mr-2 hidden h-4 w-4 sm:block" aria-hidden="true" />
               Embed Code
             </TabsTrigger>
-            {account?.available && (
-              <TabsTrigger value="projects" className="flex-1 data-[state=active]:bg-panel-raised dark:data-[state=active]:bg-panel-raised data-[state=active]:text-foreground dark:data-[state=active]:text-foreground">
-                <FolderHeart className="mr-2 hidden h-4 w-4 sm:block" aria-hidden="true" />
-                Your Projects
-              </TabsTrigger>
-            )}
           </TabsList>
 
           <TabsContent value="link" className="mt-4 space-y-4">
@@ -324,37 +306,14 @@ export function ShareModal({ open, onOpenChange }: ShareModalProps) {
               Share via...
             </Button>
 
-            {account?.user && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleKeep}
-                disabled={isGenerating || markdown.length === 0 || keepState !== "idle"}
-                className="w-full border border-border bg-panel hover:bg-surface dark:bg-surface"
-              >
-                {keepState === "kept"
-                  ? "Kept in your account"
-                  : keepState === "keeping"
-                    ? "Keeping..."
-                    : "Keep in your account"}
-              </Button>
-            )}
-            {keepError && <p role="alert" className="text-sm text-destructive">{keepError}</p>}
-
             <div className="bg-surface dark:bg-surface rounded-lg p-4 text-sm text-muted-foreground dark:text-muted-foreground">
               <p>
-                {keepState === "kept"
-                  ? "This link works until you delete the project under Your Projects. Later edits are not included."
+                {savedLinkId
+                  ? "This link always shows the last saved version, until you delete the project."
                   : "Smaller projects are encoded directly in the link. Larger projects are stored until nobody has opened them for 90 days."}
               </p>
             </div>
           </TabsContent>
-
-          {account?.available && (
-            <TabsContent value="projects" className="mt-4">
-              <AccountProjects account={account} onDelete={remove} onSignOut={signOut} />
-            </TabsContent>
-          )}
 
           <TabsContent value="embed" className="mt-4 space-y-4">
             <div className="space-y-2">

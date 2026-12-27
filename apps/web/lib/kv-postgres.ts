@@ -156,10 +156,22 @@ export const KV_BOOTSTRAP_STATEMENTS = [
     owner_id bigint NOT NULL,
     title text NOT NULL,
     markdown text NOT NULL,
-    content_hash bytea NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (owner_id, content_hash)
+    updated_at timestamptz NOT NULL DEFAULT now()
   )`,
+  // The first version of the table had one row per distinct script and no
+  // updates. Checked first, because ALTER TABLE blocks readers.
+  `DO $$ BEGIN
+    IF EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'owned_projects' AND column_name = 'content_hash'
+    ) THEN
+      ALTER TABLE owned_projects
+        DROP COLUMN IF EXISTS content_hash,
+        ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+    END IF;
+  END $$`,
+  `CREATE INDEX IF NOT EXISTS owned_projects_owner_idx ON owned_projects (owner_id, updated_at DESC)`,
 ];
 
 export async function bootstrapPostgresKv(execute: PgQueryExecutor): Promise<void> {

@@ -88,7 +88,7 @@ describe("GitHub sign-in", () => {
       .mockResolvedValueOnce(Response.json({ ...user, email: "private@example.com" }));
     const response = await finish(`code=abc&state=${url.searchParams.get("state")}`, cookie.value);
 
-    expect(response.headers.get("location")).toBe("/signed-in");
+    expect(response.headers.get("location")).toBe("/editor");
     const session = response.cookies.get("mv_session")!;
     expect(session).toMatchObject({ httpOnly: true, sameSite: "lax" });
     expect(readSession(session.value, getAuthConfig()!)).toEqual(user);
@@ -110,7 +110,7 @@ describe("GitHub sign-in", () => {
       await finish(`code=abc&state=${state}`, other.cookie.value),
       await finish(`error=access_denied&state=${state}`, mine.cookie.value),
     ]) {
-      expect(response.headers.get("location")).toBe("/signed-in?failed=1");
+      expect(response.headers.get("location")).toBe("/editor?signin=failed");
       expect(response.cookies.get("mv_session")).toBeUndefined();
     }
     expect(github).not.toHaveBeenCalled();
@@ -125,7 +125,7 @@ describe("GitHub sign-in", () => {
       const { url, cookie } = await start();
       answer();
       const response = await finish(`code=abc&state=${url.searchParams.get("state")}`, cookie.value);
-      expect(response.headers.get("location")).toBe("/signed-in?failed=1");
+      expect(response.headers.get("location")).toBe("/editor?signin=failed");
     }
   });
 });

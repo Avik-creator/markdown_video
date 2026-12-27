@@ -14,6 +14,7 @@ import { KeyboardShortcuts } from "../keyboard-shortcuts"
 import { FindReplace } from "../find-replace"
 import { ShareModal } from "../share-modal"
 import { InsertPalette } from "../insert-palette"
+import { hasUnsavedChanges, openLinkedScript, saveProject as saveToAccount, startAccount, useAccount } from "@/lib/use-account"
 import { useVideoStore } from "@/lib/use-video-store"
 import { NEW_PROJECT_MARKDOWN } from "@/lib/default-markdown"
 import type { InsertableSnippet } from "@/lib/editor/snippets"
@@ -49,14 +50,17 @@ export function VideoEditor({ initialMarkdown }: { initialMarkdown?: string }) {
   const nextScene = useVideoStore((state) => state.nextScene)
   const prevScene = useVideoStore((state) => state.prevScene)
   const addMarker = useVideoStore((state) => state.addMarker)
-  const setMarkdown = useVideoStore((state) => state.setMarkdown)
 
   // Set initial markdown if provided
   useEffect(() => {
     if (initialMarkdown) {
-      setMarkdown(initialMarkdown)
+      openLinkedScript(initialMarkdown, new URLSearchParams(window.location.search).get("project"))
     }
-  }, [initialMarkdown, setMarkdown])
+  }, [initialMarkdown])
+
+  useEffect(() => {
+    void startAccount()
+  }, [])
 
   // The CodeMirror editor owns the live document and commits on a debounce,
   // so anything that reads or replaces the store markdown must first flush
@@ -79,6 +83,10 @@ export function VideoEditor({ initialMarkdown }: { initialMarkdown?: string }) {
   }, [flushEditor, redo])
 
   const saveProject = useCallback(() => {
+    if (useAccount.getState().account?.available) {
+      void saveToAccount()
+      return
+    }
     flushEditor()
     downloadMarkdownProject(useVideoStore.getState().markdown)
   }, [flushEditor])
@@ -93,7 +101,7 @@ export function VideoEditor({ initialMarkdown }: { initialMarkdown?: string }) {
         const text = await file.text()
         // Commit pending typing so undo can restore the pre-open document.
         flushEditor()
-        useVideoStore.getState().setMarkdown(text)
+        useVideoStore.getState().replaceDocument(text)
       }
     }
     input.click()
@@ -111,11 +119,11 @@ export function VideoEditor({ initialMarkdown }: { initialMarkdown?: string }) {
   }, [])
 
   const createNewProject = useCallback(() => {
-    if (confirm("Create new project? Unsaved changes will be lost.")) {
+    if (!hasUnsavedChanges() || confirm("Create new project? Unsaved changes will be lost.")) {
       flushEditor()
-      setMarkdown(NEW_PROJECT_MARKDOWN)
+      useVideoStore.getState().replaceDocument(NEW_PROJECT_MARKDOWN)
     }
-  }, [flushEditor, setMarkdown])
+  }, [flushEditor])
 
   const openExportModal = useCallback(
     (open: boolean) => {

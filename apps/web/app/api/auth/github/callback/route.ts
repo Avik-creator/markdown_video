@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
 
   const response = new NextResponse(null, {
     status: 303,
-    headers: { location: user ? "/signed-in" : "/signed-in?failed=1", "cache-control": "no-store" },
+    headers: { location: user ? "/editor" : "/editor?signin=failed", "cache-control": "no-store" },
   });
   response.cookies.set(OAUTH_COOKIE, "", cookieOptions(0));
   if (user) response.cookies.set(SESSION_COOKIE, createSession(user, config), cookieOptions(SESSION_SECONDS));

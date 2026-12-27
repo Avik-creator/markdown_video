@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback } from "react"
+import { hasUnsavedChanges, useAccount } from "@/lib/use-account"
 import { useVideoStore } from "@/lib/use-video-store"
 import { NEW_PROJECT_MARKDOWN } from "@/lib/default-markdown"
 import { flushPendingEditorText } from "@/lib/editor/codemirror/store-sync"
@@ -12,18 +13,20 @@ import {
   DropdownMenuTrigger,
 } from "@components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-import { FolderOpen, Save, FilePlus, Trash2 } from "lucide-react"
+import { Download, FolderOpen, FilePlus, Trash2 } from "lucide-react"
 import { downloadMarkdownProject } from "@/lib/project-files"
 
 export function ProjectMenu() {
+  const accountsAvailable = useAccount((state) => state.account?.available)
   const setMarkdown = useVideoStore((state) => state.setMarkdown)
+  const replaceDocument = useVideoStore((state) => state.replaceDocument)
 
   const handleNew = useCallback(() => {
-    if (confirm("Create new project? Unsaved changes will be lost.")) {
+    if (!hasUnsavedChanges() || confirm("Create new project? Unsaved changes will be lost.")) {
       flushPendingEditorText()
-      setMarkdown(NEW_PROJECT_MARKDOWN)
+      replaceDocument(NEW_PROJECT_MARKDOWN)
     }
-  }, [setMarkdown])
+  }, [replaceDocument])
 
   const handleOpen = useCallback(() => {
     const input = document.createElement("input")
@@ -34,11 +37,11 @@ export function ProjectMenu() {
       if (file) {
         const text = await file.text()
         flushPendingEditorText()
-        setMarkdown(text)
+        replaceDocument(text)
       }
     }
     input.click()
-  }, [setMarkdown])
+  }, [replaceDocument])
 
   const handleSave = useCallback(() => {
     flushPendingEditorText()
@@ -62,7 +65,7 @@ export function ProjectMenu() {
           )}
         >
           <span className="font-mono text-[11px] font-medium uppercase tracking-[0.12em]">
-            Project
+            File
           </span>
         </button>
       </DropdownMenuTrigger>
@@ -74,13 +77,13 @@ export function ProjectMenu() {
         </DropdownMenuItem>
         <DropdownMenuItem onClick={handleOpen} className="text-foreground">
           <FolderOpen className="w-4 h-4 mr-2" />
-          Open...
+          Open file...
           <span className="ml-auto text-xs text-muted-foreground">Ctrl+O</span>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={handleSave} className="text-foreground">
-          <Save className="w-4 h-4 mr-2" />
-          Save As...
-          <span className="ml-auto text-xs text-muted-foreground">Ctrl+S</span>
+          <Download className="w-4 h-4 mr-2" />
+          Download file
+          {!accountsAvailable && <span className="ml-auto text-xs text-muted-foreground">Ctrl+S</span>}
         </DropdownMenuItem>
         <DropdownMenuSeparator className="bg-border" />
         <DropdownMenuItem onClick={handleClear} className="text-destructive">

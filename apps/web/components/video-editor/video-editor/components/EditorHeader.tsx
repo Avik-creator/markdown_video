@@ -13,6 +13,7 @@ import {
   Monitor,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { ProjectButtons } from "../../my-projects"
 import { ProjectMenu } from "../../project-menu"
 import { ThemeSelector } from "../../theme-selector"
 import { ASPECT_RATIOS, ZOOM_LEVELS } from "../utils/constants"
@@ -66,12 +67,15 @@ export function EditorHeader({
 
         <div className="w-px h-4 bg-line-strong mx-1" />
 
-        <ProjectMenu />
+        <div className="flex items-center gap-1.5">
+          <ProjectMenu />
+          <ProjectButtons />
+        </div>
 
         {persistenceFailed && (
           <span
             role="alert"
-            title="Browser storage is full or unavailable. Your changes are not being saved locally — download a project file copy with Ctrl+S."
+            title="Browser storage is full or unavailable. Your changes are not being saved locally — download a copy from the File menu."
             className="flex items-center gap-1.5 text-xs text-warning dark:text-warning"
           >
             <CloudOff className="w-3.5 h-3.5" />
