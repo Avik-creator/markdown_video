@@ -30,7 +30,31 @@ declare module "./types" {
      * being saved" indicator is wired to this flag.
      */
     persistenceFailed: boolean;
+    /**
+     * The saved project the script belongs to. Kept, persisted and undone
+     * together with the script: if the two could drift apart, saving would
+     * overwrite a different project.
+     */
+    openProject: OpenProject | null;
+    /** Changes whenever a different document takes the script's place. Runtime-only. */
+    documentRevision: number;
+    /** Undo entries below this index belong to earlier documents. Runtime-only. */
+    documentStart: number;
+    /** Put another document in the editor; undo can still bring back the old one. */
+    replaceDocument: (markdown: string, project?: OpenProject | null) => void;
   }
+}
+
+export interface OpenProject {
+  id: string;
+  /** Fingerprint of the script as last saved or opened. */
+  saved: string;
+}
+
+function isOpenProject(value: unknown): value is OpenProject {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, saved } = value as Partial<OpenProject>;
+  return typeof id === "string" && typeof saved === "string";
 }
 
 // One-shot origin tag consumed by the next setMarkdown call. Keeping this
@@ -113,6 +137,7 @@ interface PersistedProjectState {
   aspectRatio: AspectRatio;
   theme: ThemePreset;
   markers: Marker[];
+  openProject: OpenProject | null;
 }
 
 function partializeState(state: VideoStore): PersistedProjectState {
@@ -121,6 +146,7 @@ function partializeState(state: VideoStore): PersistedProjectState {
     aspectRatio: state.aspectRatio,
     theme: state.theme,
     markers: state.markers,
+    openProject: state.openProject,
   };
 }
 
@@ -194,6 +220,9 @@ export const useVideoStore = create<VideoStore>()(
         markdownRevision: 0,
         markdownOrigin: null,
         persistenceFailed: false,
+        openProject: null,
+        documentRevision: 0,
+        documentStart: 0,
         scenes: initial.scenes,
         segments: initial.segments,
         totalDuration: initial.totalDuration,
@@ -279,6 +308,19 @@ export const useVideoStore = create<VideoStore>()(
                   future: [],
                 }
               : state.history,
+            // The oldest undo entries fall off, which moves the rest down.
+            documentStart: addToHistory
+              ? Math.max(0, state.documentStart - Math.max(0, state.history.past.length - 50))
+              : state.documentStart,
+          }));
+        },
+
+        replaceDocument: (markdown, project = null) => {
+          get().setMarkdown(markdown);
+          set((state) => ({
+            openProject: project,
+            documentRevision: state.documentRevision + 1,
+            documentStart: state.history.past.length,
           }));
         },
 
@@ -302,8 +344,14 @@ export const useVideoStore = create<VideoStore>()(
           const newPast = history.past.slice(0, -1);
 
           const parsed = parseAndComputeSegments(previous);
+          const leavesDocument = newPast.length < get().documentStart;
 
           set({
+            ...(leavesDocument && {
+              openProject: null,
+              documentRevision: get().documentRevision + 1,
+              documentStart: 0,
+            }),
             markdown: previous,
             markdownRevision: get().markdownRevision + 1,
             markdownOrigin: "undo",
@@ -491,6 +539,9 @@ export const useVideoStore = create<VideoStore>()(
         }
         if (Array.isArray(persisted.markers)) {
           merged.markers = persisted.markers;
+        }
+        if (typeof persisted.markdown === "string" && isOpenProject(persisted.openProject)) {
+          merged.openProject = persisted.openProject;
         }
 
         // Re-parse the persisted markdown so derived state (scenes, segments,

@@ -4,10 +4,10 @@ import { useMemo } from "react"
 import { toast } from "sonner"
 import { z } from "zod"
 import { create } from "zustand"
-import { persist } from "zustand/middleware"
 import { DEFAULT_MARKDOWN, NEW_PROJECT_MARKDOWN } from "@/lib/default-markdown"
 import { flushPendingEditorText } from "@/lib/editor/codemirror/store-sync"
-import { useVideoStore } from "@/lib/use-video-store"
+import { projectTitle } from "@/lib/project-title"
+import { useVideoStore, type OpenProject } from "@/lib/use-video-store"
 
 const accountSchema = z.object({
   available: z.boolean(),
@@ -18,44 +18,46 @@ const accountSchema = z.object({
 
 type Account = z.infer<typeof accountSchema>
 
-interface OpenProject {
-  id: string
-  /** Fingerprint of the script as last saved or opened. */
-  saved: string
-}
-
 interface AccountStore {
   account: Account | null
-  /** The saved project the editor shows. Only counts while it is in the account's list. */
-  open: OpenProject | null
   saving: boolean
 }
 
-/** Tells scripts apart cheaply; it does not protect anything. */
+export const useAccount = create<AccountStore>()((): AccountStore => ({ account: null, saving: false }))
+
+/** Tells scripts apart (cyrb53, 53 bits) without storing the saved one a second time. */
 function fingerprint(text: string) {
-  let hash = 0
-  for (let index = 0; index < text.length; index += 1) hash = (Math.imul(hash, 31) + text.charCodeAt(index)) | 0
-  return `${text.length}:${hash}`
+  let a = 0xdeadbeef
+  let b = 0x41c6ce57
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    a = Math.imul(a ^ code, 2654435761)
+    b = Math.imul(b ^ code, 1597334677)
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return `${text.length}:${4294967296 * (2097151 & b) + (a >>> 0)}`
 }
 
-export const useAccount = create<AccountStore>()(
-  persist((): AccountStore => ({ account: null, open: null, saving: false }), {
-    name: "markdown-video-open-project",
-    partialize: ({ open }) => ({ open }),
-  })
-)
-
-function openProjectId({ account, open }: AccountStore) {
+/** The open project's id, if it is one of this account's and not someone else's link. */
+function ownProjectId(account: Account | null, open: OpenProject | null) {
   return open && account?.projects.some(({ id }) => id === open.id) ? open.id : null
 }
 
 /** The saved project in the editor, and whether it has changes that are not saved. */
 export function useOpenProject() {
-  const id = useAccount(openProjectId)
-  const saved = useAccount((state) => state.open?.saved)
+  const account = useAccount((state) => state.account)
+  const open = useVideoStore((state) => state.openProject)
   const markdown = useVideoStore((state) => state.markdown)
+  const id = ownProjectId(account, open)
+  const saved = open?.saved
   const unchanged = useMemo(() => id !== null && fingerprint(markdown) === saved, [id, markdown, saved])
   return { id, unchanged }
+}
+
+/** Show a script that came from a share link, which may be the owner's own project. */
+export function openLinkedScript(markdown: string, projectId: string | null) {
+  useVideoStore.getState().replaceDocument(markdown, projectId ? { id: projectId, saved: fingerprint(markdown) } : null)
 }
 
 const STARTER_SCRIPTS = [DEFAULT_MARKDOWN, NEW_PROJECT_MARKDOWN, ""].map((script) => script.trim())
@@ -63,15 +65,10 @@ const STARTER_SCRIPTS = [DEFAULT_MARKDOWN, NEW_PROJECT_MARKDOWN, ""].map((script
 /** Whether replacing the script would lose work: it is neither saved nor an untouched starter. */
 export function hasUnsavedChanges() {
   flushPendingEditorText()
-  const { markdown } = useVideoStore.getState()
-  const state = useAccount.getState()
-  const saved = openProjectId(state) !== null && fingerprint(markdown) === state.open?.saved
+  const { markdown, openProject } = useVideoStore.getState()
+  const saved =
+    ownProjectId(useAccount.getState().account, openProject) !== null && fingerprint(markdown) === openProject?.saved
   return !saved && !STARTER_SCRIPTS.includes(markdown.trim())
-}
-
-/** Remember which project a script came from; null for a new or unsaved one. */
-export function setOpenProject(id: string | null, markdown = "") {
-  useAccount.setState({ open: id ? { id, saved: fingerprint(markdown) } : null })
 }
 
 async function request(url: string, init: RequestInit, failure: string) {
@@ -86,12 +83,15 @@ function report(error: unknown) {
   toast.error(error instanceof Error ? error.message : "Something went wrong.")
 }
 
+/** False when the account could not be read. The editor works without it. */
 export async function refreshAccount() {
   try {
     const response = await fetch("/api/account")
-    if (response.ok) useAccount.setState({ account: accountSchema.parse(await response.json()) })
+    if (!response.ok) return false
+    useAccount.setState({ account: accountSchema.parse(await response.json()) })
+    return true
   } catch {
-    // Accounts are an extra; the editor works without them.
+    return false
   }
 }
 
@@ -118,12 +118,15 @@ export async function startAccount() {
     window.history.replaceState(null, "", "/editor")
     toast.error("GitHub sign-in did not work. Your script is still here; please try again.")
   }
-  await refreshAccount()
   const requestedAt = Number(sessionStorage.getItem(SAVE_AFTER_SIGN_IN))
-  sessionStorage.removeItem(SAVE_AFTER_SIGN_IN)
-  if (useAccount.getState().account?.user && Date.now() - requestedAt < SIGN_IN_MINUTES * 60_000) {
-    await saveProject()
+  const saveRequested = Date.now() - requestedAt < SIGN_IN_MINUTES * 60_000
+  if (!(await refreshAccount())) {
+    // The request stays, so reloading finishes the save.
+    if (saveRequested) toast.error("Your project is not saved yet: your account could not be reached. Reload to try again.")
+    return
   }
+  sessionStorage.removeItem(SAVE_AFTER_SIGN_IN)
+  if (useAccount.getState().account?.user && saveRequested) await saveProject()
 }
 
 /** Save the script: over the open project, or as a new one. Signs in first if needed. */
@@ -133,7 +136,7 @@ export async function saveProject() {
   if (!account.user) return signIn({ thenSave: true })
 
   flushPendingEditorText()
-  const { markdown } = useVideoStore.getState()
+  const { markdown, openProject, documentRevision } = useVideoStore.getState()
   const send = (method: string, url: string) =>
     request(
       url,
@@ -142,15 +145,27 @@ export async function saveProject() {
     )
   useAccount.setState({ saving: true })
   try {
-    const id = openProjectId(useAccount.getState())
+    const id = ownProjectId(account, openProject)
     let result = id ? await send("PUT", `/api/account/projects/${id}`) : null
     // New, or deleted in another tab meanwhile.
     if (!result || result.status === 404) result = await send("POST", "/api/account/projects")
     // The session ran out while the editor was open.
     if (result.status === 401) return signIn({ thenSave: true })
     if (!result.ok) throw new Error(result.error)
-    setOpenProject(z.object({ projectId: z.string() }).parse(result.body).projectId, markdown)
-    await refreshAccount()
+    const { projectId } = z.object({ projectId: z.string() }).parse(result.body)
+    useAccount.setState(({ account }) => ({
+      account: account && {
+        ...account,
+        projects: [
+          { id: projectId, title: projectTitle(markdown), updatedAt: new Date().toISOString() },
+          ...account.projects.filter((project) => project.id !== projectId),
+        ],
+      },
+    }))
+    // Something else may have been opened while this was being saved.
+    if (useVideoStore.getState().documentRevision === documentRevision) {
+      useVideoStore.setState({ openProject: { id: projectId, saved: fingerprint(markdown) } })
+    }
     toast.success("Saved to My Projects", { id: "project-saved" })
   } catch (error) {
     report(error)
@@ -161,14 +176,19 @@ export async function saveProject() {
 
 /** Show a saved project in the editor. False when it could not be loaded. */
 export async function openSavedProject(id: string) {
+  flushPendingEditorText()
+  const before = useVideoStore.getState()
   try {
     const result = await request(`/api/projects?id=${encodeURIComponent(id)}`, {}, "The project could not be opened.")
     if (!result.ok) throw new Error(result.error)
     const { markdown } = z.object({ markdown: z.string() }).parse(result.body)
     // Commits pending typing, so undo can bring back what was open before.
     flushPendingEditorText()
-    useVideoStore.getState().setMarkdown(markdown)
-    setOpenProject(id, markdown)
+    const now = useVideoStore.getState()
+    if (now.markdown !== before.markdown || now.documentRevision !== before.documentRevision) {
+      throw new Error("The project was not opened, because the script changed meanwhile.")
+    }
+    now.replaceDocument(markdown, { id, saved: fingerprint(markdown) })
     // A reload must not bring back a link's project instead.
     window.history.replaceState(null, "", "/editor")
     return true

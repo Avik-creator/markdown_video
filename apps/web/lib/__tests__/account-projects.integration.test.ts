@@ -67,12 +67,16 @@ describe.skipIf(!connectionString)("account projects", () => {
     vi.stubEnv("GITHUB_CLIENT_ID", "client");
     vi.stubEnv("GITHUB_CLIENT_SECRET", "hidden");
     vi.stubEnv("SESSION_SECRET", "s".repeat(32));
-    pool = new pg.Pool({ connectionString });
+    // Its own schema: the other Postgres suite drops shared tables while this runs.
+    const setup = new pg.Client({ connectionString });
+    await setup.connect();
+    await setup.query("DROP SCHEMA IF EXISTS account_projects_test CASCADE; CREATE SCHEMA account_projects_test");
+    await setup.end();
+    pool = new pg.Pool({ connectionString, options: "-c search_path=account_projects_test" });
     state.execute = async (text, params) =>
       (await pool.query(text, params as unknown[])).rows as Array<Record<string, unknown>>;
     // The table as first released, with a project in it.
-    await pool.query(`DROP TABLE IF EXISTS owned_projects;
-      CREATE TABLE owned_projects (id text PRIMARY KEY, owner_id bigint NOT NULL, title text NOT NULL,
+    await pool.query(`CREATE TABLE owned_projects (id text PRIMARY KEY, owner_id bigint NOT NULL, title text NOT NULL,
         markdown text NOT NULL, content_hash bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
         UNIQUE (owner_id, content_hash));
       INSERT INTO owned_projects VALUES ('firstrelease', 9, 'Old', 'old script', '\\x00')`);
@@ -86,7 +90,7 @@ describe.skipIf(!connectionString)("account projects", () => {
   });
   afterAll(async () => {
     vi.unstubAllEnvs();
-    await pool.query("DROP TABLE IF EXISTS owned_projects");
+    await pool.query("DROP SCHEMA account_projects_test CASCADE");
     await pool.end();
   });
 

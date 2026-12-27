@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback } from "react"
-import { hasUnsavedChanges, setOpenProject, useAccount } from "@/lib/use-account"
+import { hasUnsavedChanges, useAccount } from "@/lib/use-account"
 import { useVideoStore } from "@/lib/use-video-store"
 import { NEW_PROJECT_MARKDOWN } from "@/lib/default-markdown"
 import { flushPendingEditorText } from "@/lib/editor/codemirror/store-sync"
@@ -19,14 +19,14 @@ import { downloadMarkdownProject } from "@/lib/project-files"
 export function ProjectMenu() {
   const accountsAvailable = useAccount((state) => state.account?.available)
   const setMarkdown = useVideoStore((state) => state.setMarkdown)
+  const replaceDocument = useVideoStore((state) => state.replaceDocument)
 
   const handleNew = useCallback(() => {
     if (!hasUnsavedChanges() || confirm("Create new project? Unsaved changes will be lost.")) {
       flushPendingEditorText()
-      setMarkdown(NEW_PROJECT_MARKDOWN)
-      setOpenProject(null)
+      replaceDocument(NEW_PROJECT_MARKDOWN)
     }
-  }, [setMarkdown])
+  }, [replaceDocument])
 
   const handleOpen = useCallback(() => {
     const input = document.createElement("input")
@@ -37,12 +37,11 @@ export function ProjectMenu() {
       if (file) {
         const text = await file.text()
         flushPendingEditorText()
-        setMarkdown(text)
-        setOpenProject(null)
+        replaceDocument(text)
       }
     }
     input.click()
-  }, [setMarkdown])
+  }, [replaceDocument])
 
   const handleSave = useCallback(() => {
     flushPendingEditorText()

@@ -4,20 +4,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProjectButtons } from "../my-projects"
 import { ShareModal } from "../share-modal"
 import { NEW_PROJECT_MARKDOWN } from "@/lib/default-markdown"
-import { hasUnsavedChanges, setOpenProject, startAccount, useAccount } from "@/lib/use-account"
+import { hasUnsavedChanges, openLinkedScript, openSavedProject, saveProject, startAccount, useAccount } from "@/lib/use-account"
 import { useVideoStore } from "@/lib/use-video-store"
 
 const script = (text: string) => `!scene\n!text\n${text}`
 let server: { signedIn: boolean; projects: Map<string, string> }
 let requests: string[]
+let offline: boolean
 const assign = vi.fn()
 
 beforeEach(() => {
   server = { signedIn: true, projects: new Map() }
   requests = []
+  offline = false
   sessionStorage.clear()
-  useAccount.setState({ account: null, open: null, saving: false })
-  useVideoStore.setState({ markdown: script("Mine"), persistenceFailed: false })
+  useAccount.setState({ account: null, saving: false })
+  useVideoStore.setState({ markdown: script("Mine"), persistenceFailed: false, openProject: null, documentStart: 0, history: { past: [], future: [] } })
   const testLocation = { href: "http://localhost/editor", origin: "http://localhost", search: "", assign }
   vi.stubGlobal("location", testLocation)
   vi.stubGlobal("confirm", vi.fn(() => true))
@@ -26,6 +28,7 @@ beforeEach(() => {
     if (url !== "/api/account") requests.push(`${method} ${url}`)
     const id = url.split("/").pop()!
     if (url === "/api/account") {
+      if (offline) return Response.json({ error: "Unavailable" }, { status: 503 })
       return Response.json(
         server.signedIn
           ? {
@@ -109,12 +112,118 @@ describe("saving", () => {
     await press("Save")
     expect(requests.at(-1)).toBe("POST /api/account/projects")
 
-    act(() => setOpenProject("someone-elses", script("Theirs")))
-    await edit("Theirs")
+    act(() => openLinkedScript(script("Theirs"), "someone-elses"))
     await press("Save")
     expect(requests.at(-1)).toBe("POST /api/account/projects")
     expect(requests.join()).not.toContain("someone-elses")
   })
+})
+
+describe("never overwrites another project", () => {
+  const PUTS = () => requests.filter((line) => line.startsWith("PUT"))
+  beforeEach(() => {
+    server.projects.set("a", script("A"))
+    server.projects.set("b", script("B"))
+  })
+  const both = () => [server.projects.get("a"), server.projects.get("b")]
+
+  it("when a save finishes after another project was opened", async () => {
+    await start()
+    await act(() => openSavedProject("a"))
+    await edit("A2")
+    await act(async () => {
+      const saving = saveProject()
+      useVideoStore.getState().replaceDocument(script("New"))
+      await saving
+    })
+    expect(useVideoStore.getState().openProject).toBeNull()
+    await press("Save")
+    expect(both()).toEqual([script("A2"), script("B")])
+    expect(PUTS()).toEqual(["PUT /api/account/projects/a"])
+  })
+
+  it("when undo goes back to the script that was open before", async () => {
+    await start()
+    await act(() => openSavedProject("a"))
+    await act(() => openSavedProject("b"))
+    await edit("B2")
+    act(() => useVideoStore.getState().undo())
+    expect(useVideoStore.getState().openProject?.id).toBe("b")
+    act(() => useVideoStore.getState().undo())
+    expect(useVideoStore.getState().markdown).toBe(script("A"))
+    await press("Save")
+    expect(both()).toEqual([script("A"), script("B")])
+    expect(PUTS()).toEqual([])
+  })
+
+  it("when undo goes past more edits than are remembered", async () => {
+    await start()
+    await act(() => openSavedProject("a"))
+    await act(() => openSavedProject("b"))
+    await act(async () => {
+      for (let index = 0; index < 50; index += 1) useVideoStore.getState().setMarkdown(script(`B${index}`))
+    })
+    act(() => {
+      while (useVideoStore.getState().markdown !== script("B")) useVideoStore.getState().undo()
+    })
+    expect(useVideoStore.getState().openProject?.id).toBe("b")
+    act(() => useVideoStore.getState().undo())
+    expect(useVideoStore.getState().markdown).toBe(script("A"))
+    expect(useVideoStore.getState().openProject).toBeNull()
+  })
+
+  it("when another tab opened a different project", async () => {
+    await start()
+    await act(() => openSavedProject("a"))
+    const stored = JSON.parse(localStorage.getItem("markdown-video-storage")!)
+    localStorage.setItem(
+      "markdown-video-storage",
+      JSON.stringify({ ...stored, state: { ...stored.state, markdown: script("B"), openProject: { id: "b", saved: "" } } })
+    )
+    await edit("A2")
+    await act(async () => useVideoStore.persist.rehydrate())
+    expect(useVideoStore.getState()).toMatchObject({ markdown: script("A2"), openProject: { id: "a" } })
+  })
+
+  it("and keeps edits made while a project was loading", async () => {
+    await start()
+    await act(async () => {
+      const opening = openSavedProject("a")
+      useVideoStore.getState().setMarkdown(script("Typed meanwhile"))
+      expect(await opening).toBe(false)
+    })
+    expect(useVideoStore.getState().markdown).toBe(script("Typed meanwhile"))
+  })
+})
+
+describe("when the account cannot be read", () => {
+  it("still updates the project it just saved", async () => {
+    await start()
+    offline = true
+    await press("Save")
+    await edit("Changed")
+    await press("Save")
+    expect(requests).toEqual(["POST /api/account/projects", "PUT /api/account/projects/project-1"])
+  })
+
+  it("keeps a save that was waiting for sign-in until the next load", async () => {
+    sessionStorage.setItem("markdown-video-save-after-sign-in", String(Date.now()))
+    offline = true
+    await start()
+    expect(requests).toEqual([])
+    offline = false
+    cleanup()
+    await start()
+    expect(requests).toEqual(["POST /api/account/projects"])
+  })
+})
+
+it("notices changes that a simple hash misses", async () => {
+  await start()
+  await edit("Aa")
+  await press("Save")
+  await edit("BB")
+  expect(hasUnsavedChanges()).toBe(true)
 })
 
 describe("My Projects", () => {
